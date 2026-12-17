@@ -70,6 +70,21 @@ const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities"];
 const css = `
 .faces{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px;margin:6px 0 12px}.faces button{display:grid;justify-items:center;gap:7px;align-content:start;font-size:12px;padding:8px 3px}.faces button[aria-pressed=true]{border:2px solid #23b99c;background:#1a897722}.faces canvas{width:80px;height:80px;max-width:100%;image-rendering:pixelated;background:#081217;border-radius:6px}.choose{grid-column:1/-1}.choose summary{font-size:14px}.choose details{margin:0;padding:10px}.choose .faces{grid-template-columns:repeat(6,1fr)}@media(max-width:850px){.choose .faces{grid-template-columns:repeat(3,1fr)}}@media(max-width:365px){.choose .faces{grid-template-columns:repeat(2,1fr)}}:host{display:block;color:var(--primary-text-color);font:15px/1.45 system-ui;--accent:#57e4c2;--line:var(--divider-color,#8885);--bg:var(--ha-card-background,var(--card-background-color,#fff))}
 *{box-sizing:border-box}main{max-width:1080px;padding:14px;margin:auto}header,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{background:#10252b;color:white;padding:16px;border-radius:18px}h2,h3,p{margin:0}h2{font-size:21px}h3{font-size:16px}small,.hint{color:var(--secondary-text-color);font-size:13px}header small{color:#b4d7d4}.grow{flex:1}section,details{border:1px solid var(--line);border-radius:16px;background:var(--bg);padding:16px;margin:12px 0}summary{cursor:pointer;font-weight:600}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:12px 0}label{display:block;font-size:13px;min-width:0}input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px;min-height:42px}input,select{display:block;width:100%;margin-top:5px;font-size:15px}input[type=checkbox]{display:inline;width:18px;min-height:0;height:18px;vertical-align:middle;accent-color:#008b76;margin:0 6px 0 0}button{cursor:pointer;font-weight:550;font-size:14px}button:hover{border-color:#008b76}button.good{color:#0a2520;background:var(--accent);border:0}.bad{color:#db5847}.slot{border-left:4px solid #21b89d}.slot.muted{border-left-color:#888}.slot .bar button{padding:7px 10px}.n{border-radius:9px;background:#133e43;color:#75efcf;padding:6px 10px}#msg{color:#ffcca3;width:100%;overflow-wrap:anywhere}#msg:empty{display:none}.results{max-height:230px;overflow:auto}.results button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}.entity{overflow-wrap:anywhere}a{color:inherit}.top{position:sticky;top:0;z-index:2}#save{font-weight:bold}footer{text-align:center;padding:15px}input[type=color]{padding:4px}button:disabled{opacity:.45} @media(max-width:540px){main{padding:6px}header,section,details{padding:12px}.bar{gap:5px}.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}.slot .bar button{font-size:13px}.top{position:static}}
+.grid>.entity{grid-column:1/-1;min-width:0}
+.entity .results{max-height:min(460px,55vh);max-height:min(460px,55dvh);overscroll-behavior:contain}
+.entity .results button{padding:10px 12px;line-height:1.35;font-size:15px}
+.entity .results button small{display:inline-block;max-width:100%;margin-top:3px;font-size:13px;font-weight:400;line-height:1.4;overflow-wrap:anywhere}
+.entity .results button:is(:hover,:focus-visible){background:var(--secondary-background-color,var(--bg));border-color:#21b89d}
+.grid:has(>.entity):has([data-search="a"]){grid-template-columns:repeat(4,minmax(0,1fr))}
+.grid:has([data-search="a"])>.entity{grid-column:1/4}
+.grid:has([data-search="a"])>label:has([data-k="kind"]){grid-column:span 2}
+@media(max-width:760px){
+.grid:has(>.entity):has([data-search="a"]){grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid:has([data-search="a"])>.entity,.grid:has([data-search="a"])>label:has([data-k="kind"]){grid-column:1/-1}
+.grid:has([data-search="a"])>label:has([data-k="duration"]),.grid:has([data-search="a"])>label:has([data-k="aLabel"]){grid-column:1/-1}
+.entity .results button{padding:9px 8px}
+}
+
 `;
 class PixooStudio extends HTMLElement {
   setConfig() {
@@ -276,7 +291,7 @@ class PixooStudio extends HTMLElement {
               '"',
           );
         body +=
-          '<small class="wide">Blue low on the left · amber high on the right (°C). Multiple forecasts share the slot duration. Rounded coordinates go to Open-Meteo. Home public IP uses GeoJS on the Home Assistant server, even when your phone is away.</small>';
+          '<small class="wide">City code on the right, icon on the left. Without a code the icon is centered. Blue low on the left · amber high on the right (°C). Multiple forecasts share the slot duration. Rounded coordinates go to Open-Meteo. Home public IP uses GeoJS on the Home Assistant server, even when your phone is away.</small>';
       }
       if (s.kind === "Entities")
         body +=
@@ -301,7 +316,7 @@ ${["1","2","3","4"].map(k=>g("alert"+k,"Alert "+k+" · binary sensor",null,"text
  <details ${opened ? "open" : ""}><summary>Brightness & schedule</summary><div class=grid>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.1 · Changes apply after saving.</small></footer></main>`;
     this.paintFaces=()=>{
       for(const canvas of r.querySelectorAll("canvas[data-face]")){
         const col=c.slots[+canvas.dataset.slot].color||"#35edda"
@@ -393,11 +408,16 @@ ${["1","2","3","4"].map(k=>g("alert"+k,"Alert "+k+" · binary sensor",null,"text
     this.handlefocusin = (e) => {
       if(e.target.getAttribute("list")==="alert-list")this.refreshSensors();
       if (e.target.dataset.search) {
+        for(const box of r.querySelectorAll(".entity .results"))box.replaceChildren();
         e.target.select();
         this.results(e.target);
       }
     };
     this.handlekeydown = (e) => {
+      if(e.key==="Escape" && e.target.dataset.search){
+        this.$(e.target.dataset.search+e.target.dataset.i).replaceChildren();
+        e.target.blur();
+      }
       if (e.target.id === "query" && e.key === "Enter") this.action("find");
     };
     this.handleclick = (e) => {

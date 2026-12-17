@@ -1,0 +1,628 @@
+"""Admin dashboard and background rotation for the Bluetooth Pixoo."""
+
+import asyncio, logging, time, re
+from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from homeassistant.components import frontend, websocket_api as ws
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
+from homeassistant.core import callback
+from homeassistant.util import slugify
+from .local import local_weather
+from .display import (
+    clean,
+    frame,
+    fmt,
+    row,
+    countdown,
+    weather,
+    clock_picture,
+    condition,
+    city_code,
+    image_countdown,
+)
+
+DOMAIN = "pixoo_studio"
+CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
+LOG = logging.getLogger(__name__)
+DEFAULT = dict(
+    active=False,
+    alerts=False,
+    mode="Rotation",
+    style="Fixed",
+    day=60,
+    night=10,
+    start=7,
+    end=23,
+    cities=[],
+    slots=[
+        dict(
+            kind="Clock",
+            color="#26d9ff",
+            tag="",
+            duration=15,
+            style="Default",
+            enabled=True,
+        )
+    ],
+    rev=0,
+)
+ALERTS = ("1", "2", "3", "4")
+
+
+def devices(hass):
+    result = {}
+    for entry in hass.config_entries.async_entries("divoom"):
+        if entry.disabled_by is None:
+            result[entry.entry_id] = entry.title
+    return result
+
+
+def target(hass, config):
+    chosen = config.get("displayId")
+    entries = devices(hass)
+    require(chosen and chosen in entries, "Select a configured Divoom display and save")
+    entry = hass.config_entries.async_get_entry(chosen)
+    return slugify(entry.data.get("name") or entry.title)
+
+
+
+def alerts(c):
+    return {c["alert"+key]: clean(c.get("label"+key,"")).upper()[:4] or "A"+key for key in ALERTS if c.get("alert"+key)}
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def number(v, lo, hi):
+    return type(v) == int and lo <= v <= hi
+
+
+def validate(hass, c):
+    require(not c.get("weatherEntity") or re.fullmatch(r"weather\.[a-z0-9_]+",c["weatherEntity"]), "Select a weather entity")
+    for entity in alerts(c):
+        require(re.fullmatch(r"binary_sensor\.[a-z0-9_]+",entity), "Select a binary sensor")
+    require(
+        c["mode"] in ["Rotation", "Clock only", "Data only"]
+        and c["style"] in ["Fixed", "Scroll"],
+        "Invalid display mode",
+    )
+    require(
+        all(number(c[k], 1, 100) for k in ["day", "night"])
+        and all(number(c[k], 0, 23) for k in ["start", "end"]),
+        "Check brightness and hours",
+    )
+    require(isinstance(c["slots"], list) and c["slots"], "Keep at least one slot")
+    cities = set()
+    for city in c["cities"]:
+        require(
+            -90 <= float(city["lat"]) <= 90
+            and -180 <= float(city["lon"]) <= 180
+            and city["id"].isdigit()
+            and city["name"],
+            "Invalid city",
+        )
+        require(
+            re.fullmatch("[A-Za-z0-9]{0,3}", city.get("code", "")),
+            "City code must have up to three letters or digits",
+        )
+        ZoneInfo(city["zone"])
+        cities.add(city["id"])
+    for s in c["slots"]:
+        require(
+            s["kind"] in ["Clock", "World clock", "Entities", "Countdown", "Weather"]
+            and s["style"] in ["Default", "Fixed", "Scroll"]
+            and number(s["duration"], 1, 600),
+            "Check slot type and duration (1–600 seconds)",
+        )
+        if s["kind"] in ("Clock", "World clock"):
+            require(s.get("layout", "Single row") in ("Single row", "Stacked"), "Check clock layout")
+            require(isinstance(s.get("seconds", False), bool), "Check seconds setting")
+            require(re.fullmatch(r"#[a-fA-F0-9]{6}", s["color"]), "Check clock color")
+            if s.get("faceVersion")==1 or (s.get("seconds") and s.get("layout","Single row")=="Single row"):
+                extra=s.get("corner","None")
+                require(extra in ("None","Weather","Days"),"Choose a lower-left tile")
+                if extra=="Days":
+                    require(s.get("target"),"Choose a countdown date")
+                    datetime.strptime(s["target"],"%Y-%m-%d")
+                if extra=="Weather" and s["kind"]=="Clock":
+                    require(s.get("weatherPlace","home") in cities|{"home","phone","ip"},"Choose a weather location")
+                    if s.get("weatherPlace")=="phone":
+                        require(s.get("tracker","").startswith(("person.","device_tracker.")),"Choose a GPS tracker")
+                        require(s.get("fallback","skip") in cities|{"home","ip","skip"},"Choose a backup location")
+            if s["kind"] == "World clock":
+                require(s["place"] in cities, "Choose a city for the world clock")
+        if s["kind"] == "Entities":
+            require(s["a"], "Choose a primary entity")
+            for k in ("a", "b"):
+                eid = s.get(k)
+                if eid:
+                    require(
+                        re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", eid),
+                        "Invalid entity ID",
+                    )
+        if s["kind"] == "Countdown":
+            require(
+                clean(s.get("name", "")) or s.get("image"),
+                "Enter a description or add an image",
+            )
+            if s.get("image"):
+                require(
+                    re.fullmatch(r"[a-fA-F0-9]{960}", s["image"]),
+                    "Invalid countdown image",
+                )
+            countdown(s, hass.config.time_zone, time.time())
+        if s["kind"] == "Weather":
+            require(
+                re.fullmatch("[A-Za-z0-9]{0,3}", s.get("code", "")),
+                "Use up to three letters or digits",
+            )
+            require(
+                s["day"] in ["Now", "Today", "Tomorrow", "Both", "All"]
+                and s["place"] in cities | {"home", "phone", "ip"},
+                "Choose a location and day",
+            )
+            require(
+                s.get("fallback", "skip") in cities | {"home", "ip", "skip"},
+                "Choose a valid backup location",
+            )
+            if s["place"] == "phone":
+                require(
+                    s.get("tracker", "").startswith(("person.", "device_tracker.")),
+                    "Choose a location entity",
+                )
+
+
+async def get(hass, url, params):
+    async with asyncio.timeout(9):
+        async with async_get_clientsession(hass).get(url, params=params) as res:
+            res.raise_for_status()
+            return await res.json()
+
+
+class Studio:
+    def __init__(self, hass):
+        self.h = hass
+        self.store = Store(hass, 1, DOMAIN)
+        self.wake = asyncio.Event()
+        self.lock = asyncio.Lock()
+        self.cache = {}
+        self.ip_cache = None
+        self.status = "Idle"
+        self.error = ""
+        self.cursor = 0
+
+        self.light = None
+        self.alarm = 0
+
+    async def forecast(self, s, c, icon_only=False):
+        place = s["place"]
+        if place == "phone":
+            t = self.h.states.get(s["tracker"])
+            if (
+                t
+                and t.state not in ("unknown", "unavailable")
+                and t.attributes.get("latitude") is not None
+                and t.attributes.get("longitude") is not None
+            ):
+                lat, lon, name = (
+                    t.attributes["latitude"],
+                    t.attributes["longitude"],
+                    "Here",
+                )
+                code = "GPS"
+            else:
+                place = s.get("fallback", "skip")
+        if place == "skip":
+            raise ValueError("GPS unavailable. Choose a fallback location.")
+        if place == "home":
+            return await local_weather(self, s, c, icon_only)
+        require(c.get("external") is True, "External weather is disabled. Choose a Home Assistant weather entity.")
+        if place == "ip":
+            if not self.ip_cache or time.monotonic() - self.ip_cache[0] >= 21600:
+                ip = await get(self.h, "https://get.geojs.io/v1/ip/geo.json", {})
+                self.ip_cache = (
+                    time.monotonic(),
+                    float(ip["latitude"]),
+                    float(ip["longitude"]),
+                    ip.get("city") or "Local",
+                )
+            _, lat, lon, name = self.ip_cache
+            code = city_code({"name": name})
+        elif place != "phone":
+            city = next(x for x in c["cities"] if x["id"] == place)
+            lat, lon, name = city["lat"], city["lon"], city["name"]
+            code = city_code(city)
+        s = {**s, "resolved": s.get("code") or code}
+        key = (round(float(lat), 2), round(float(lon), 2))
+        now = time.monotonic()
+        self.cache = {k: v for k, v in self.cache.items() if now - v[0] < 1800}
+        if key not in self.cache:
+            resp = await get(
+                self.h,
+                "https://api.open-meteo.com/v1/forecast",
+                dict(
+                    latitude=key[0],
+                    longitude=key[1],
+                    timezone="auto",
+                    forecast_days=3,
+                    current="weather_code,wind_speed_10m,is_day",
+                    daily="weather_code,temperature_2m_min,temperature_2m_max,wind_speed_10m_max",
+                ),
+            )
+            self.cache[key] = (now, resp)
+        resp = self.cache[key][1]
+        if icon_only:
+            cur=resp["current"]
+            icon=condition(cur["weather_code"],cur["wind_speed_10m"])
+            return "Night" if icon=="Clear" and cur.get("is_day")==0 else icon
+        zone = await self.h.async_add_executor_job(ZoneInfo, resp["timezone"])
+        rows = weather(resp, datetime.now(zone).date(), s, name)
+        require(rows, "Forecast unavailable")
+        return rows
+
+    def entities(self, s):
+        rows = []
+        words = []
+        for k in ("a", "b"):
+            eid = s.get(k)
+            if not eid:
+                continue
+            label = clean(s.get(k + "Label") or k).upper()[:15] or k.upper()
+            state = self.h.states.get(eid)
+            if not state or state.state in ("unknown", "unavailable"):
+                rows.append(row(label, "--"))
+                continue
+            val = state.state
+            unit = clean(state.attributes.get("unit_of_measurement") or "")
+            rows.append(row(label, val))
+            words.append(label + " " + fmt(val)[:60] + unit)
+        return (rows, " / ".join(words)) if words else None
+
+    async def send(self, mode, **kw):
+        await self.h.services.async_call(
+            "divoom", mode, {"device": target(self.h, self.c), **kw}, blocking=True
+        )
+
+    async def run(self):
+        while True:
+            self.wake.clear()
+            delay = 10
+            try:
+                if self.c["active"]:
+                    delay = await self.step(self.c)
+                else:
+                    self.status = "Paused"
+                    self.light = None
+                    delay = 3600
+            except Exception as exc:
+                self.light = None
+                self.error = (
+                    str(exc)[:155]
+                    if isinstance(exc, ValueError)
+                    else type(exc).__name__ + " · Check Divoom or weather connectivity"
+                )
+                self.status = "Retrying"
+                LOG.debug("Pixoo cycle failed (%s)", type(exc).__name__)
+            try:
+                await asyncio.wait_for(self.wake.wait(), delay)
+            except TimeoutError:
+                pass
+
+    async def step(self, c):
+        hour = datetime.now(ZoneInfo(self.h.config.time_zone)).hour
+        a, b = c["start"], c["end"]
+        brightness = (
+            c["day"]
+            if (a <= hour < b if a < b else hour >= a or hour < b)
+            else c["night"]
+        )
+        if self.light != brightness:
+            await self.send("brightness", brightness=brightness)
+            self.light = brightness
+        warnings = [
+            v
+            for k, v in alerts(c).items()
+            if self.h.states.is_state(k, "on")
+        ]
+        if c["alerts"] and warnings:
+            code = warnings[self.alarm % len(warnings)]
+            self.alarm += 1
+            await self.send("raw", raw=frame(["ALRT", code], True))
+            self.status = "Alert · " + code
+            return 8
+        slots = c["slots"]
+        if self.cursor % len(slots) == 0:
+            self.error = ""
+        for _ in slots:
+            idx = self.cursor % len(slots)
+            self.cursor = idx + 1
+            s = slots[idx]
+            kind = s["kind"]
+            isclock = kind in ("Clock", "World clock")
+            if (
+                not s["enabled"]
+                or (c["mode"] == "Clock only" and not isclock)
+                or (isclock and c["mode"] == "Data only")
+            ):
+                continue
+            style = c["style"] if s["style"] == "Default" else s["style"]
+            duration = s["duration"]
+            self.status = f"Slot {idx+1} · {kind}"
+            if isclock:
+                city = (
+                    next((x for x in c["cities"] if x["id"] == s.get("place")), None)
+                    if kind == "World clock"
+                    else None
+                )
+                zone = await self.h.async_add_executor_job(
+                    ZoneInfo, city["zone"] if city else self.h.config.time_zone
+                )
+                title = s.get("tag", "").strip()
+                seconds = s.get("seconds", False)
+                layout = s.get("layout", "Single row")
+                extra=s.get("corner","None") if s.get("faceVersion")==1 or (seconds and layout=="Single row") else "None"
+                corner=None
+                if extra=="Weather":
+                    loc=s["place"] if city else s.get("weatherPlace","home")
+                    try:
+                        corner=await self.forecast({**s,"place":loc},c,icon_only=True)
+                    except Exception:
+                        corner="Unknown"
+                        self.error=f"Slot {idx+1} · Weather unavailable"
+                interval = 1 if seconds else 60
+                until = time.monotonic() + duration
+                while not self.wake.is_set():
+                    dt = datetime.now(zone)
+                    if extra=="Days":
+                        corner=max(0,(datetime.strptime(s["target"],"%Y-%m-%d").date()-dt.date()).days)
+                    await self.send("raw", raw=clock_picture(dt, title, s["color"], layout, seconds, corner))
+                    # Synchronize to wall time, skipping missed ticks if Bluetooth is slow.
+                    remaining = until - time.monotonic()
+                    tick = interval - time.time() % interval
+                    if remaining <= tick:
+                        return max(0.01, remaining)
+                    try:
+                        await asyncio.wait_for(self.wake.wait(), tick)
+                    except TimeoutError:
+                        pass
+                return 0.01
+            if kind == "Weather":
+                try:
+                    items = await self.forecast(s, c)
+                except Exception as exc:
+                    self.error = f"Slot {idx+1}: " + (
+                        str(exc)
+                        if isinstance(exc, ValueError)
+                        else "Weather unavailable"
+                    )
+                    continue
+                if self.wake.is_set():
+                    return 1
+                until = time.monotonic() + duration
+                for n, (packet, description) in enumerate(items):
+                    self.status = f"Slot {idx+1} · {description}"
+                    await self.send("raw", raw=packet)
+                    left = until - time.monotonic()
+                    if n == len(items) - 1:
+                        return max(0.01, left)
+                    try:
+                        await asyncio.wait_for(
+                            self.wake.wait(),
+                            max(
+                                0.01,
+                                left - duration * (len(items) - n - 1) / len(items),
+                            ),
+                        )
+                    except TimeoutError:
+                        pass
+                    if self.wake.is_set():
+                        return 0.01
+                return 0.01
+            if kind == "Countdown":
+                until = time.monotonic() + duration
+                if s.get("image"):
+                    style = "Fixed"
+                last = None
+                while not self.wake.is_set():
+                    rows, text = countdown(s, self.h.config.time_zone, time.time())
+                    mark = rows if style == "Fixed" else text
+                    if mark != last:
+                        if style == "Fixed":
+                            await self.send(
+                                "raw",
+                                raw=(
+                                    image_countdown(s["image"], rows[1])
+                                    if s.get("image")
+                                    else frame(rows)
+                                ),
+                            )
+                        else:
+                            await self.send(
+                                "text",
+                                text=clean(text)[:240],
+                                foreground_color=[0, 225, 255],
+                                background_color=[0, 0, 0],
+                            )
+                        last = mark
+                    remaining = until - time.monotonic()
+                    if remaining <= 1:
+                        return max(0.1, remaining)
+                    try:
+                        await asyncio.wait_for(
+                            self.wake.wait(),
+                            1 if style == "Fixed" else min(remaining, 12),
+                        )
+                    except TimeoutError:
+                        pass
+                return 1
+            else:
+                item = self.entities(s)
+                if not item:
+                    continue
+                rows, text = item
+            until = time.monotonic() + duration
+            if style == "Fixed":
+                await self.send("raw", raw=frame(rows))
+            else:
+                await self.send(
+                    "text",
+                    text=clean(text)[:240],
+                    foreground_color=[0, 225, 255],
+                    background_color=[0, 0, 0],
+                )
+            return max(0.01, until - time.monotonic())
+        await self.send("clock", clock=0)
+        self.status = "Clock · fallback"
+        return 30
+
+
+@ws.websocket_command({"type": "pixoo_studio/manage", "op": str, "payload": dict})
+@ws.require_admin
+@ws.async_response
+async def manage(hass, connection, msg):
+    studio = hass.data.get(DOMAIN)
+    if not getattr(studio, "enabled", False):
+        connection.send_error(msg["id"], "inactive", "Enable Pixoo Studio first.")
+        return
+    op = msg["op"]
+    payload = msg["payload"]
+    try:
+        if op == "devices":
+            result = devices(hass)
+        elif op == "ip":
+            require(studio.c.get("external") is True, "Enable external lookups and save first")
+            ip = await get(hass, "https://get.geojs.io/v1/ip/geo.json", {})
+            result = {k:ip.get(k) for k in ("city","country","region","timezone","latitude","longitude")}
+        elif op == "search":
+            require(studio.c.get("external") is True, "Enable external lookups and save first")
+            q = payload["q"].strip()
+            require(2 <= len(q) <= 90, "Enter a city name")
+            data = await get(
+                hass,
+                "https://geocoding-api.open-meteo.com/v1/search",
+                dict(name=q, count=10, language="en"),
+            )
+            result = [
+                dict(
+                    id=str(x["id"]),
+                    zone=x.get("timezone") or "UTC",
+                    name=x["name"],
+                    region=", ".join(filter(None, [x.get("admin1"), x.get("country")])),
+                    lat=x["latitude"],
+                    lon=x["longitude"],
+                )
+                for x in data.get("results", [])
+                if x.get("timezone")
+            ]
+        elif op == "save":
+            async with studio.lock:
+                require(
+                    payload["rev"] == studio.c["rev"],
+                    "Changed in another tab. Reload before saving.",
+                )
+                if payload.get("active"):
+                    target(hass, payload)
+                await hass.async_add_executor_job(validate, hass, payload)
+                payload["rev"] += 1
+                await studio.store.async_save(payload)
+                studio.cache.clear()
+                studio.ip_cache = None
+                studio.c = payload
+                studio.light = None
+                studio.watch()
+                studio.cursor = 0
+                studio.wake.set()
+                result = payload
+        elif op == "load":
+            result = studio.c
+        elif op == "status":
+            result = {"status": studio.status, "error": studio.error}
+        else:
+            raise ValueError("Unknown command")
+        connection.send_result(msg["id"], result)
+    except Exception as e:
+        connection.send_error(
+            msg["id"],
+            "pixoo_error",
+            (
+                str(e)
+                if isinstance(e, ValueError)
+                else "Check settings or network connectivity."
+            ),
+        )
+
+
+from homeassistant import config_entries
+from homeassistant.components import panel_custom
+from homeassistant.helpers.event import async_track_state_change_event
+
+PANEL = "pixoo-studio"
+MODULE = "/pixoo-studio-ui/card.js?v=1.0.0"
+
+
+async def async_setup(hass, config):
+    await hass.http.async_register_static_paths([
+        StaticPathConfig("/pixoo-studio-ui", str(Path(__file__).parent / "web"), False)
+    ])
+    frontend.add_extra_js_url(hass, MODULE)
+    ws.async_register_command(hass, manage)
+    if DOMAIN in config and not hass.config_entries.async_entries(DOMAIN):
+        hass.async_create_task(hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_IMPORT}, data={}
+        ))
+    return True
+
+
+async def async_setup_entry(hass, entry):
+    studio = Studio(hass)
+    studio.c = await studio.store.async_load() or DEFAULT.copy()
+    available = devices(hass)
+    if not studio.c.get("displayId") and len(available)==1:
+        studio.c["displayId"] = next(iter(available))
+    if studio.c.get("displayId") not in available:
+        studio.c["active"] = False
+    await hass.async_add_executor_job(ZoneInfo, hass.config.time_zone)
+    await panel_custom.async_register_panel(
+        hass, webcomponent_name="pixoo-studio-panel",
+        frontend_url_path=PANEL, module_url=MODULE,
+        sidebar_title="Pixoo Studio", sidebar_icon="mdi:dots-grid",
+        require_admin=True, embed_iframe=False,
+    )
+    hass.data[DOMAIN] = studio
+    studio.enabled = True
+    studio.unwatch = None
+
+    @callback
+    def alert(event):
+        studio.wake.set()
+
+    @callback
+    def watch():
+        if studio.unwatch:
+            studio.unwatch()
+            studio.unwatch = None
+        ids = list(alerts(studio.c))
+        if ids and studio.c["alerts"]:
+            studio.unwatch = async_track_state_change_event(hass, ids, alert)
+
+    studio.watch = watch
+    watch()
+    studio.task = entry.async_create_background_task(hass, studio.run(), "Pixoo Studio rotation")
+    return True
+
+
+async def async_unload_entry(hass, entry):
+    studio = hass.data[DOMAIN]
+    studio.enabled = False
+    if studio.unwatch:
+        studio.unwatch()
+    studio.task.cancel()
+    await asyncio.gather(studio.task, return_exceptions=True)
+    frontend.async_remove_panel(hass, PANEL)
+    return True

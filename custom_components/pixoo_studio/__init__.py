@@ -113,7 +113,14 @@ def validate(hass, c):
         )
         ZoneInfo(city["zone"])
         cities.add(city["id"])
+    require(number(c.get("fixedBrightness", 0), 0, 100)
+            and number(c.get("changeAfter", 0), 0, 1440)
+            and number(c.get("changeTo", 10), 1, 100),
+            "Use 0–100 for fixed brightness, 0–1440 minutes and 1–100 for the target")
     for s in c["slots"]:
+        if s["kind"] == "Power off":
+            require(number(s.get("offMinutes"), 0, 1440), "Power off requires 0–1440 minutes")
+            continue
         require(
             s["kind"] in ["Clock", "World clock", "Entities", "Countdown", "Weather"]
             and s["style"] in ["Default", "Fixed", "Scroll"]
@@ -199,6 +206,49 @@ class Studio:
 
         self.light = None
         self.alarm = 0
+        self.reset_timers()
+
+    def reset_timers(self):
+        self.started = time.monotonic()
+        self.off_at = None
+        self.changed = False
+
+    async def power_off(self, c):
+        async with self.lock:
+            if self.c is c and not c.get("sleeping"):
+                await self.send("off")
+                c["sleeping"] = True
+                self.light = None
+                self.status = "Display off"
+                self.error = ""
+                await self.store.async_save(c)
+        return 3600
+
+    async def wait(self, seconds):
+        """Keep the original slot deadline when brightness changes."""
+        end = time.monotonic() + seconds
+        while not self.wake.is_set():
+            c = self.c
+            now = time.monotonic()
+            deadline = end
+            if c["active"] and not c.get("sleeping"):
+                if self.off_at is not None:
+                    if now >= self.off_at:
+                        self.wake.set()
+                        return
+                    deadline = min(deadline, self.off_at)
+                if c.get("changeAfter") and not self.changed:
+                    change = self.started + c["changeAfter"] * 60
+                    if now >= change:
+                        await self.apply_light(c)
+                        continue
+                    deadline = min(deadline, change)
+            if now >= end:
+                raise TimeoutError
+            try:
+                await asyncio.wait_for(self.wake.wait(), deadline - now)
+            except TimeoutError:
+                continue
 
     async def forecast(self, s, c, icon_only=False):
         place = s["place"]
@@ -294,12 +344,19 @@ class Studio:
             self.wake.clear()
             delay = 10
             try:
-                if self.c["active"]:
+                if self.c.get("sleeping"):
+                    self.status = "Display off"
+                    delay = 3600
+                elif self.c["active"]:
                     delay = await self.step(self.c)
                 else:
                     self.status = "Paused"
                     self.light = None
                     delay = 3600
+                try:
+                    await self.wait(delay)
+                except TimeoutError:
+                    pass
             except Exception as exc:
                 self.light = None
                 self.error = (
@@ -309,12 +366,12 @@ class Studio:
                 )
                 self.status = "Retrying"
                 LOG.debug("Pixoo cycle failed (%s)", type(exc).__name__)
-            try:
-                await asyncio.wait_for(self.wake.wait(), delay)
-            except TimeoutError:
-                pass
+                try:
+                    await asyncio.wait_for(self.wake.wait(), 10)
+                except TimeoutError:
+                    pass
 
-    async def step(self, c):
+    async def apply_light(self, c):
         hour = datetime.now(ZoneInfo(self.h.config.time_zone)).hour
         a, b = c["start"], c["end"]
         brightness = (
@@ -322,9 +379,22 @@ class Studio:
             if (a <= hour < b if a < b else hour >= a or hour < b)
             else c["night"]
         )
+        brightness = c.get("fixedBrightness") or brightness
+        changed = bool(c.get("changeAfter") and time.monotonic() >= self.started + 60 * c["changeAfter"])
+        if changed:
+            brightness = c.get("changeTo", 10)
         if self.light != brightness:
             await self.send("brightness", brightness=brightness)
             self.light = brightness
+        if self.c is c:
+            self.changed = changed
+
+    async def step(self, c):
+        if self.off_at is not None and time.monotonic() >= self.off_at:
+            return await self.power_off(c)
+        await self.apply_light(c)
+        if self.wake.is_set() or self.c is not c:
+            return 0
         warnings = [
             v
             for k, v in alerts(c).items()
@@ -344,6 +414,16 @@ class Studio:
             self.cursor = idx + 1
             s = slots[idx]
             kind = s["kind"]
+            if kind == "Power off":
+                if self.c is not c:
+                    return 0
+                if s["enabled"] and c["mode"] == "Rotation":
+                    due = time.monotonic() + s["offMinutes"] * 60
+                    if self.off_at is None or due < self.off_at:
+                        self.off_at = due
+                    if not s["offMinutes"]:
+                        return await self.power_off(c)
+                continue
             isclock = kind in ("Clock", "World clock")
             if (
                 not s["enabled"]
@@ -388,7 +468,7 @@ class Studio:
                     if remaining <= tick:
                         return max(0.01, remaining)
                     try:
-                        await asyncio.wait_for(self.wake.wait(), tick)
+                        await self.wait(tick)
                     except TimeoutError:
                         pass
                 return 0.01
@@ -412,9 +492,7 @@ class Studio:
                     if n == len(items) - 1:
                         return max(0.01, left)
                     try:
-                        await asyncio.wait_for(
-                            self.wake.wait(),
-                            max(
+                        await self.wait(max(
                                 0.01,
                                 left - duration * (len(items) - n - 1) / len(items),
                             ),
@@ -454,9 +532,7 @@ class Studio:
                     if remaining <= 1:
                         return max(0.1, remaining)
                     try:
-                        await asyncio.wait_for(
-                            self.wake.wait(),
-                            1 if style == "Fixed" else min(remaining, 12),
+                        await self.wait(1 if style == "Fixed" else min(remaining, 12),
                         )
                     except TimeoutError:
                         pass
@@ -520,15 +596,20 @@ async def manage(hass, connection, msg):
                 for x in data.get("results", [])
                 if x.get("timezone")
             ]
-        elif op == "save":
+        elif op in ("save", "resume"):
             async with studio.lock:
                 require(
                     payload["rev"] == studio.c["rev"],
                     "Changed in another tab. Reload before saving.",
                 )
+                payload["sleeping"] = bool(studio.c.get("sleeping")) and op != "resume"
+                if op == "resume":
+                    payload["active"] = True
                 if payload.get("active"):
                     target(hass, payload)
                 await hass.async_add_executor_job(validate, hass, payload)
+                if op == "resume":
+                    await hass.services.async_call("divoom", "on", {"device": target(hass, payload)}, blocking=True)
                 payload["rev"] += 1
                 await studio.store.async_save(payload)
                 studio.cache.clear()
@@ -536,13 +617,17 @@ async def manage(hass, connection, msg):
                 studio.c = payload
                 studio.light = None
                 studio.watch()
+                studio.reset_timers()
                 studio.cursor = 0
                 studio.wake.set()
                 result = payload
         elif op == "load":
             result = studio.c
         elif op == "status":
-            result = {"status": studio.status, "error": studio.error}
+            status = studio.status
+            if studio.off_at is not None and not studio.c.get("sleeping"):
+                status += f" · Off in {max(0, int(studio.off_at - time.monotonic()))}s"
+            result = {"status": status, "error": studio.error}
         else:
             raise ValueError("Unknown command")
         connection.send_result(msg["id"], result)

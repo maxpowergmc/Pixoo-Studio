@@ -1,0 +1,7 @@
+# 1.0.0
+
+- Add a Home Assistant setup flow, admin sidebar panel and Marketplace packaging.
+- Import the previous YAML setup and reuse saved slots and cities.
+- Configure the Divoom device and priority sensors locally. Choose your alert sensors again after upgrading.
+- Keep the 12 clock designs, weather, entity groups and countdowns.
+- Back up before migrating. See README for the manual installation migration.

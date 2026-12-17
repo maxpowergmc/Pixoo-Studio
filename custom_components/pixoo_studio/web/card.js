@@ -66,7 +66,7 @@ const clock = () => ({
   tag: "",
   style: "Default",
 });
-const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities"];
+const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", "Power off"];
 const css = `
 .faces{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px;margin:6px 0 12px}.faces button{display:grid;justify-items:center;gap:7px;align-content:start;font-size:12px;padding:8px 3px}.faces button[aria-pressed=true]{border:2px solid #23b99c;background:#1a897722}.faces canvas{width:80px;height:80px;max-width:100%;image-rendering:pixelated;background:#081217;border-radius:6px}.choose{grid-column:1/-1}.choose summary{font-size:14px}.choose details{margin:0;padding:10px}.choose .faces{grid-template-columns:repeat(6,1fr)}@media(max-width:850px){.choose .faces{grid-template-columns:repeat(3,1fr)}}@media(max-width:365px){.choose .faces{grid-template-columns:repeat(2,1fr)}}:host{display:block;color:var(--primary-text-color);font:15px/1.45 system-ui;--accent:#57e4c2;--line:var(--divider-color,#8885);--bg:var(--ha-card-background,var(--card-background-color,#fff))}
 *{box-sizing:border-box}main{max-width:1080px;padding:14px;margin:auto}header,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{background:#10252b;color:white;padding:16px;border-radius:18px}h2,h3,p{margin:0}h2{font-size:21px}h3{font-size:16px}small,.hint{color:var(--secondary-text-color);font-size:13px}header small{color:#b4d7d4}.grow{flex:1}section,details{border:1px solid var(--line);border-radius:16px;background:var(--bg);padding:16px;margin:12px 0}summary{cursor:pointer;font-weight:600}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:12px 0}label{display:block;font-size:13px;min-width:0}input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px;min-height:42px}input,select{display:block;width:100%;margin-top:5px;font-size:15px}input[type=checkbox]{display:inline;width:18px;min-height:0;height:18px;vertical-align:middle;accent-color:#008b76;margin:0 6px 0 0}button{cursor:pointer;font-weight:550;font-size:14px}button:hover{border-color:#008b76}button.good{color:#0a2520;background:var(--accent);border:0}.bad{color:#db5847}.slot{border-left:4px solid #21b89d}.slot.muted{border-left-color:#888}.slot .bar button{padding:7px 10px}.n{border-radius:9px;background:#133e43;color:#75efcf;padding:6px 10px}#msg{color:#ffcca3;width:100%;overflow-wrap:anywhere}#msg:empty{display:none}.results{max-height:230px;overflow:auto}.results button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}.entity{overflow-wrap:anywhere}a{color:inherit}.top{position:sticky;top:0;z-index:2}#save{font-weight:bold}footer{text-align:center;padding:15px}input[type=color]{padding:4px}button:disabled{opacity:.45} @media(max-width:540px){main{padding:6px}header,section,details{padding:12px}.bar{gap:5px}.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}.slot .bar button{font-size:13px}.top{position:static}}
@@ -126,6 +126,9 @@ class PixooStudio extends HTMLElement {
     this.shadowRoot.innerHTML = "<main>Loading Pixoo Studio…</main>";
     try {
       this.c = await this.call("load");
+      this.c.fixedBrightness ??= 0;
+      this.c.changeAfter ??= 0;
+      this.c.changeTo ??= 10;
       this.devices = (await this.call("devices")) || {};
       const ids=Object.keys(this.devices);
       if(!this.c.displayId && ids.length===1)this.c.displayId=ids[0];
@@ -218,7 +221,7 @@ class PixooStudio extends HTMLElement {
             "Event description",
             null,
             "text",
-            'maxlength="80" placeholder="Race day"',
+            'maxlength="80"',
           ) +
           f(
             "date",
@@ -231,7 +234,7 @@ class PixooStudio extends HTMLElement {
             "Fixed label",
             null,
             "text",
-            'maxlength="4" placeholder="RACE"',
+            'maxlength="4"',
           );
       if (s.kind === "Countdown") {
         body +=
@@ -301,9 +304,9 @@ class PixooStudio extends HTMLElement {
           f("bLabel", "Second label", null, "text", "maxlength=15");
       if (["Entities", "Countdown"].includes(s.kind) && !s.image)
         body += f("style", "Display style", ["Default", "Fixed", "Scroll"]);
-      return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
+      return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${s.kind === "Power off" ? f("offMinutes", "Power off after (minutes)", null, "number", "min=0 max=1440") + '<small class="wide">Rotation only. Use 0 to switch off here, after a display slot. A delay starts on the first visit and keeps running across loops. Save & power on restarts rotation.</small>' : f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
     };
-    r.innerHTML = `<style>${css}</style><main><header class="top"><div class=grow><h2>Pixoo Studio</h2><small id=state>16 × 16 · Bluetooth</small></div>${g("active", "Automatic", null, "checkbox")}<button id=save data-action=save class=good>Save</button><small id=msg></small></header>
+    r.innerHTML = `<style>${css}</style><main><header class="top"><div class=grow><h2>Pixoo Studio</h2><small id=state>16 × 16 · Bluetooth</small></div>${g("active", "Automatic", null, "checkbox")}<button id=save data-action=save class=good>Save</button><button data-action=resume>Save & power on</button><small id=msg></small></header>
  <section><div class=grid>${g("mode", "Display mode", ["Rotation", "Clock only", "Data only"])}${g("style", "Default style", ["Fixed", "Scroll"])}</div>${g("alerts", "Priority alerts", null, "checkbox")}
 <details id="sources" ${(!c.displayId||!this.devices[c.displayId]||r.querySelector("#sources[open]"))?"open":""}><summary>Device, weather &amp; priority sensors</summary><div class=grid>
 ${g("displayId","Divoom display",[["","Select a display"],...Object.entries(this.devices)])}
@@ -313,10 +316,14 @@ ${g("external","Allow external lookups",null,"checkbox")}
 ${["1","2","3","4"].map(k=>g("alert"+k,"Alert "+k+" · binary sensor",null,"text",'list="alert-list" placeholder="Optional"')+g("label"+k,"Short label",null,"text",'maxlength="4" placeholder="A'+k+'"')).join("")}
 </div><datalist id="alert-list">${Object.keys(this.h.states).filter(k=>k.startsWith("binary_sensor.")).sort().map(k=>'<option value="'+esc(k)+'"></option>').join("")}</datalist>
 <small>When a selected sensor is on, its short code takes priority. Leave unused fields empty.</small></details></section>
- <details ${opened ? "open" : ""}><summary>Brightness & schedule</summary><div class=grid>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
+ <details ${opened ? "open" : ""}><summary>Brightness & schedule</summary><div class=grid>
+${g("fixedBrightness","Fixed brightness %",null,"number","min=0 max=100")}
+${g("changeAfter","Change after (minutes)",null,"number","min=0 max=1440")}
+${g("changeTo","New brightness %",null,"number","min=1 max=100")}
+<small class="wide">Set fixed brightness to 0 for the day/night schedule. Set minutes to 0 to disable the timed change. Saving, powering on or restarting Home Assistant resets timers.</small>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.1 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.2 · Changes apply after saving.</small></footer></main>`;
     this.paintFaces=()=>{
       for(const canvas of r.querySelectorAll("canvas[data-face]")){
         const col=c.slots[+canvas.dataset.slot].color||"#35edda"
@@ -385,7 +392,8 @@ ${["1","2","3","4"].map(k=>g("alert"+k,"Alert "+k+" · binary sensor",null,"text
           ...clock(),
           kind: t.value,
           enabled: o.enabled,
-          duration: o.duration,
+          duration: o.duration || 15,
+          offMinutes: 30,
           place: t.value === "Weather" ? "home" : "",
           day: "Today",
           tag: "",
@@ -465,14 +473,18 @@ ${["1","2","3","4"].map(k=>g("alert"+k,"Alert "+k+" · binary sensor",null,"text
     const c = this.c,
       l = c.slots;
     try {
-      if (a === "save") {
+      if (a === "save" || a === "resume") {
         if (this.saving) return;
         this.saving = true;
         try {
           const copy = JSON.stringify(c),
-            saved = await this.call("save", JSON.parse(copy));
+            saved = await this.call(a, JSON.parse(copy));
           c.rev = saved.rev;
           if (JSON.stringify({ ...c, rev: saved.rev - 1 }) === copy) {
+            if (a === "resume") {
+              c.active = true;
+              this.shadowRoot.querySelector('[data-k="active"]').checked = true;
+            }
             this.$("msg").textContent = "Saved";
             this.$("save").textContent = "Save";
           }

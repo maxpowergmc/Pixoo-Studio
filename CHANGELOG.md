@@ -1,3 +1,8 @@
+# 1.0.2
+
+- Add a Power off slot, Save & power on, fixed brightness and a timed brightness change.
+- Remove sample text from the countdown description and fixed label.
+
 # 1.0.0
 
 - Add a Home Assistant setup flow, admin sidebar panel and Marketplace packaging.

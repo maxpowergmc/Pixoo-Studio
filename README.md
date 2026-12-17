@@ -126,7 +126,13 @@ Other useful pairs include humidity and temperature, two battery levels or power
 
 ## Brightness and schedule
 
-Open **Brightness & schedule**. Set **Day %** and **Night %** from 1 to 100 and select start hours from 0 to 23 in the Home Assistant time zone. For example, use 60% from 07:00 and 10% from 23:00. Brightness is checked at slot boundaries.
+Open **Brightness & schedule**. Set **Day %** and **Night %** from 1 to 100 and select start hours from 0 to 23 in the Home Assistant time zone. For example, use 60% from 07:00 and 10% from 23:00. Scheduled brightness is checked at slot boundaries. Set **Fixed brightness %** to 1–100 to override the schedule, or 0 to follow it. **Change after (minutes)** sets a one-time change to **New brightness %** during automatic playback. Use 0 minutes to disable it. Saving, powering on or restarting Home Assistant resets both timers.
+
+## Power off
+
+In **Rotation**, enable **Automatic** and choose **+ Add slot → Type → Power off**. Place it after a display slot. Set **Power off after (minutes)** to 0 to switch off when reached, or 1–1440 to keep rotating for that many minutes after the first visit. The earliest deadline wins. For a timer that starts immediately, put a delayed Power off slot first.
+
+The display uses `divoom.off` and stays asleep across saves and Home Assistant restarts. Priority alerts pause too. **Save & power on** uses `divoom.on`, enables Automatic and starts from the first slot. Move or disable an immediate first Power off slot before waking. Bluetooth commands and pending weather requests can delay a transition.
 
 ## Priority alerts
 

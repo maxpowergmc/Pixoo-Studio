@@ -1,26 +1,164 @@
 # Pixoo Studio
 
-An unofficial Home Assistant dashboard and Bluetooth rotation controller for the original 16 × 16 Divoom Pixoo. Runs on the Home Assistant host. The display is controlled through [hass-divoom](https://github.com/d03n3rfr1tz3/hass-divoom). This project is independent of Divoom.
+Turn the original **16 × 16 Bluetooth Divoom Pixoo** into a rotating Home Assistant display. Show local time, check tomorrow’s forecast, count down to an event or show two sensor readings on one screen. Home Assistant runs the rotation even when the dashboard is closed.
+
+![Six examples showing local time with weather and seconds, a New York clock, rain with a low of 8 and high of 16, 42 days until a trip, two temperature readings and a door alert](pixoo-examples.png)
+
+*These examples use the integration’s pixel renderer and sample data. The two sensor readings share one screen, one per row.*
+
+[Install](#installation) · [Build a rotation](#build-a-rotation) · [Clocks](#clocks) · [Weather](#weather) · [Countdown](#countdown) · [Entities](#entities) · [Alerts](#priority-alerts) · [Upgrade](#upgrading-from-a-manual-installation) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
-1. Use Home Assistant 2026.11 or later. Set up hass-divoom and verify that the Bluetooth display responds to the divoom.clock action. The component uses the raw, text, clock and brightness actions available in hass-divoom 1.5.6.
-2. As an administrator open Settings → Marketplace → Add from link. Paste the URL of this GitHub repository. Select the integration, install it and restart Home Assistant.
-3. Go to Settings → Devices & services → Add integration → Pixoo Studio. Skip this step if an existing YAML configuration has been imported.
-4. Open Pixoo Studio in the sidebar. Under Device, weather & priority sensors, select the discovered display and a Home Assistant weather entity with daily forecasts. Start with one Clock slot, enable Automatic and save. Only one controller and one display are supported.
+Pixoo Studio 1.0.0 supports one controller and one display. It runs on the Home Assistant host and sends commands through [hass-divoom](https://github.com/d03n3rfr1tz3/hass-divoom). You need Home Assistant 2026.11 or later, administrator access and a working Bluetooth connection to the display.
+
+**Already installed manually?** Read the [migration steps](#upgrading-from-a-manual-installation) before installing from Marketplace.
+
+1. Configure the Pixoo in **Divoom**. In **Developer Tools → Actions**, verify that `divoom.clock` works. Pixoo Studio uses the clock, brightness, text and raw actions available in hass-divoom 1.5.6.
+2. Open **Settings → Marketplace → Add from link**. Paste the repository URL below. Connect GitHub if prompted.
+
+   ```text
+   https://github.com/maxpowergmc/Pixoo-Studio
+   ```
+
+3. Install **Pixoo Studio** and restart Home Assistant. Open **Settings → Devices & services → Add integration → Pixoo Studio**. Skip this step if the previous setup has already been imported.
+4. Open **Pixoo Studio** in the sidebar. Expand **Device, weather & priority sensors**. Check **Divoom display** and select the intended device if several are available.
+5. Start with one enabled **Clock** slot. Choose a color, turn on **Automatic** and click **Save**. You can close the panel once the clock appears.
+
+New installations need no YAML. The panel is available to administrators.
+
+## Build a rotation
+
+A **slot** is one item in the display schedule. You can use the same type several times with different settings. For example, try this 30-second rotation.
+
+| Order | Type | Settings | Seconds |
+| --- | --- | --- | ---: |
+| 1 | Clock | Single row · Weather + seconds | 10 |
+| 2 | Entities | Indoor and outdoor temperatures, Fixed | 6 |
+| 3 | Weather | Home Assistant home, Both | 8 |
+| 4 | Countdown | Trip departure, Fixed label `TRIP` | 6 |
+
+Use **+ Add slot** to start a new item or **Duplicate** to copy one. Move items with **↑** and **↓**. Clear **Enabled** to skip an item without losing its settings. **Remove** deletes a slot. Keep at least one slot and press **Save** or **Save & apply** after editing.
+
+- **Seconds per slot** accepts 1–600 seconds. A one-second slot is valid. Bluetooth transfers and network requests can affect timing.
+- **Rotation** plays enabled slots in order. **Clock only** includes local and world clocks. **Data only** includes Weather, Countdown and Entities.
+- **Default style** controls text in Entities and Countdown. Each of those slots can inherit **Default** or override it with **Fixed** or **Scroll**. Give scrolling messages enough time to finish.
+- **Automatic** starts or pauses the controller. Pausing stops new sends and can leave the last frame on the display.
+
+## Clocks
+
+Choose **Clock** for the Home Assistant time zone or **World clock** for a saved city. Open **Clock layout** or expand **Browse 12 designs** and select a thumbnail. The gallery uses sample values. Choose **Clock color** separately for each slot.
+
+![Twelve clock designs. The top row shows hours and minutes on one line. The bottom row stacks hours above minutes. Each row has time, time with seconds, weather, weather with seconds, days and days with seconds.](pixoo-clocks.png)
+
+**Single row** puts the 24-hour time on one line. **Stacked** puts hours above minutes. Both offer six choices.
+
+| Design | What appears with the time |
+| --- | --- |
+| Time | Optional short label. Leave it blank for a centered clock. |
+| Time + seconds | Smaller, dimmer seconds on the right and an optional label. |
+| Weather | An icon for current conditions. |
+| Weather + seconds | The icon sits below the time on the left or beside the stacked hours. Seconds sit at the bottom right. |
+| Days | An amber count of calendar days until a selected date. |
+| Days + seconds | The day count and small seconds share the space around the time. |
+
+A **Short label** can contain up to four characters. Weather and Days designs use that space for the icon or number. The day counter follows the clock’s time zone, shows `+99` above 99 days and stays at `00` from the target date onward. For a precise target time, use a [Countdown](#countdown) slot.
+
+Seconds update over Bluetooth while the slot is visible. A slow connection can skip a digit.
+
+### Saved cities and world clocks
+
+1. Under **Device, weather & priority sensors**, enable **Allow external lookups** and save.
+2. Open **Saved cities**, type at least two characters and click **Search**. Check the region and country before choosing a result. Repeat for other cities.
+3. Edit each suggested code if needed. Codes accept up to three letters or digits, such as `NYC`, `BCN` or `BKK`.
+4. Add a **World clock**, select the city and choose a layout. For a labeled layout, click **Use** followed by the city code. Duplicate the slot to add another city.
+
+Each city uses its own time zone and daylight saving rules. A saved city clock can keep showing time with external lookups disabled. Its live weather icon needs external lookups. Change any slots or fallback locations using a city before removing it.
+
+## Weather
+
+A **Weather** slot puts the condition icon above the **blue low on the left** and the **amber high on the right**. Temperatures are rounded to whole degrees Celsius. Wind appears as an icon. Other conditions include clear skies, partly cloudy skies, overcast skies, fog, rain, snow, sleet, hail and thunderstorms.
+
+| Forecast | What you see |
+| --- | --- |
+| Now | Current conditions with today’s forecast low and high |
+| Today | Today’s daily forecast |
+| Tomorrow | Tomorrow’s daily forecast |
+| Both | Today, then tomorrow |
+| All | Now, today, then tomorrow |
+
+The available views share the slot duration. For example, **Both** in an eight-second slot gives each forecast about four seconds. Enable **Show city code** for a compact icon with a location label. Use **Code override** to change the label for that slot.
+
+### Weather sources
+
+| Location | How it works |
+| --- | --- |
+| Home Assistant home | Uses the **Home weather** entity. Automatic selection works when there is exactly one weather entity. Choose a provider supporting daily forecasts for highs and lows. |
+| Saved city | Uses the coordinates saved when you selected the city. |
+| Follow GPS entity | Reads the latest coordinates of a selected person or device tracker. Choose a fallback such as home, a saved city, public IP or skipping the slot. |
+| Home public IP | Estimates the location of the Home Assistant server’s internet connection. A VPN can change the result. |
+
+Only **Home Assistant home** works without external lookups in Pixoo Studio. **Find my city by IP** offers a one-time city suggestion to review and save. Daily forecasts are cached for up to 30 minutes. The clock’s home weather icon reads the current Home Assistant state.
+
+## Countdown
+
+Choose **Countdown**, enter a target date and time in the Home Assistant time zone, then add an event description or an image.
+
+- **Fixed** shows a label of up to four characters and the largest remaining unit. A trip with 42 days left can show `TRIP` above `D 42`. The display switches from days to hours, minutes and seconds as the event approaches. A blank label uses the first four characters of the description.
+- **Scroll** shows the event description, up to 80 characters, and the remaining time. It switches to seconds in the final minute.
+- **Countdown image** accepts PNG, JPEG or WebP up to 12 MB. The editor fits the image into 16 × 10 pixels and saves only the small pixel copy. A simple, high-contrast symbol works best. The image replaces the label and forces Fixed mode. Choose **Remove image** to return to text.
+
+At the target time the display shows **DONE**. The slot stays in the rotation until you disable or remove it.
+
+## Entities
+
+Show one or two current Home Assistant states on a single screen. The selector searches the active installation by friendly name or entity ID. Entities from newly added integrations become searchable once they have a state in Home Assistant.
+
+**Example — indoor and outdoor temperature**
+
+1. Add an **Entities** slot and choose your indoor sensor as **Primary entity**. Set **Primary label** to `I`.
+2. Choose the outdoor sensor as **Second entity** and set **Second label** to `O`.
+3. Select **Fixed** and save. Indoor temperature appears in amber above outdoor temperature in blue.
+
+Fixed rows fit about four characters. Short numbers can include the first letter of a label. Longer values can take the whole row. **Scroll** includes longer labels and available units. Use **Clear second entity** for a single reading.
+
+Other useful pairs include humidity and temperature, two battery levels or power and energy use. Pixoo Studio reads the main state. To show an attribute or a calculated value, expose it as a Home Assistant template sensor first. Selecting an entity never triggers its actions. Missing readings can show `--` and a slot with no usable reading is skipped.
+
+## Brightness and schedule
+
+Open **Brightness & schedule**. Set **Day %** and **Night %** from 1 to 100 and select start hours from 0 to 23 in the Home Assistant time zone. For example, use 60% from 07:00 and 10% from 23:00. Brightness is checked at slot boundaries.
+
+## Priority alerts
+
+Under **Device, weather & priority sensors**, choose up to four binary sensors and give each a short label. For example, use `DOOR` for an open door. Enable **Priority alerts** and **Automatic**, then save.
+
+While a selected sensor is on, a red **ALRT** screen takes priority. Multiple active alerts take turns at roughly eight-second intervals. Normal rotation resumes when they clear. Use the display as a visual reminder alongside any required alarms.
 
 ## Upgrading from a manual installation
 
-Back up Home Assistant, pause Automatic and save. Keep the existing YAML during the first restart. Move the old custom_components/pixoo_studio directory outside custom_components before installing from Marketplace. If a restart is needed, do it after installation. Keep hass-divoom installed. The old pixoo_studio storage key is reused. Do not edit .storage. Check the slots and saved cities and reselect any priority sensors in the panel. Legacy alert identifiers were installation-specific and are no longer bundled. The previous Lovelace card remains available. The integration imports the legacy YAML entry, which can be removed after checking the new config entry. Avoid enabling old automations that send competing commands.
+1. Back up Home Assistant. Pause **Automatic** and save. Keep hass-divoom and the existing YAML for the first restart.
+2. Move the old `custom_components/pixoo_studio` directory outside `custom_components` as a backup. Install from Marketplace before restarting. If installation fails, restore the previous directory first.
+3. Verify the imported entry under **Settings → Devices & services**. The integration reuses the existing local storage for slots and cities. Leave `.storage` untouched.
+4. Confirm the display and weather source. Reselect any priority sensors. Enable external lookups if your saved rotation needs them. Turn on **Automatic** and save.
+5. After verifying the imported entry, you can remove the old `pixoo_studio: {}` YAML entry. The existing Lovelace card can still be used. Disable old automations that send competing commands to the display.
 
-Get future releases under Settings → Updates. Restart when prompted. Restore the backup to roll back the initial migration.
+Future published releases appear under **Settings → Updates**. Restart when prompted. Restore your backup if you need to roll back the initial migration.
 
-## Display
+## Troubleshooting
 
-- Browse 12 clock designs for local and world time. Seconds may skip on slow Bluetooth connections. Day counters show +99 above 99 days.
-- Rotate weather, countdowns and selected entity states. Choose fixed pixels or scrolling text, per-slot timing, day and night brightness. A chosen alert sensor in the on state overrides the rotation.
-- Administrators can display sensitive states. Choose only data suitable for a shared display. This is not a safety alarm.
+| Symptom | What to check |
+| --- | --- |
+| No display listed | Verify the Divoom integration is enabled, test `divoom.clock`, then reopen the panel. |
+| Clock appears instead of data | Check the display mode, enabled slots and entity availability. The native clock is the fallback when the rotation has nothing usable to show. |
+| Weather shows `?`, missing temperatures or skips a slot | Check the weather entity, daily forecast support and the external lookup setting for remote locations. |
+| City search is unavailable | Enable **Allow external lookups**, save and retry the search. |
+| A label disappears | Weather and Days designs use the label area. Choose Time or Time + seconds for a labeled clock. |
+| Changes from another tab prevent saving | Reload the panel to load the latest settings before editing again. |
 
-## Data
+## Privacy and data sources
 
-Slots, images and preferences stay in Home Assistant storage. Home weather uses the host weather integration. Optional external lookups are off by default. When enabled, remote weather sends rounded coordinates and city search sends the query to [Open-Meteo](https://open-meteo.com/), using [GeoNames](https://www.geonames.org/) data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Optional IP location uses the server address via [GeoJS](https://www.geojs.io/). Review provider terms before commercial use. Bluetooth rotation runs while the dashboard is closed.
+Slots, resized countdown images, display selection and preferences are stored in Home Assistant. Choose readings that everyone near the display may see. The repository contains no household entity list.
+
+**Allow external lookups** is off by default. When enabled, city searches send the query to [Open-Meteo](https://open-meteo.com/), using [GeoNames](https://www.geonames.org/) data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). External forecasts send coordinates rounded to two decimal places. IP location requests expose the Home Assistant server’s public IP to [GeoJS](https://www.geojs.io/). Review provider terms before commercial use.
+
+Pixoo Studio is an independent community project. Version 1.0.0 has been tested with a browser and simulated services. Verification on a live Home Assistant installation and physical Pixoo is pending.

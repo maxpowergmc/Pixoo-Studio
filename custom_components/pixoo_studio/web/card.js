@@ -1,0 +1,559 @@
+const faces=[{"layout": "Single row", "corner": "None", "seconds": false, "label": "Time", "pixels": "0000000000000000000000000000000000000000000000000000000000000000010011100101011111001013010100010100101001010001010011100111000101001010000100100100101300010010111011100001001000000000000000000000000000000000000000000000000000000000000000000000000000000000"}, {"layout": "Single row", "corner": "None", "seconds": true, "label": "Time + seconds", "pixels": "0100111001010111110010130101000101001010010100010100111001110001010010100001001001001013000100101110111000010010000000000000000000000000000000000000000000000000000000000222022200000000000202000000000002220222000000000200020200000000022202220000000000000000"}, {"layout": "Single row", "corner": "Weather", "seconds": false, "label": "Weather", "pixels": "0100111001010111110010130101000101001010010100010100111001110001010010100001001001001013000100101110111000010010000000000000000000000000000000000000004000000000000040404000000000000444030000000000444433300000000004333330000000000333333000000000333333300000"}, {"layout": "Single row", "corner": "Weather", "seconds": true, "label": "Weather + seconds", "pixels": "0100111001010111110010130101000101001010010100010100111001110001010010100001001001001013000100101110111000010010000000000000000000000000000000000040000000000000404040000222022204440300000202004444333002220222043333300200020203333330022202223333333000000000"}, {"layout": "Single row", "corner": "Days", "seconds": false, "label": "Days", "pixels": "0100111001010111110010130101000101001010010100010100111001110001010010100001001001001013000100101110111000010010000000000000000000000000000000000000000000000000000000000000000000004040444000000000404000400000000044404440000000000040400000000000004044400000"}, {"layout": "Single row", "corner": "Days", "seconds": true, "label": "Days + seconds", "pixels": "0100111001010111110010130101000101001010010100010100111001110001010010100001001001001013000100101110111000010010000000000000000000000000000000000000000000000000000000000222022240404440000202004040004002220222444044400200020200404000022202220040444000000000"}, {"layout": "Stacked", "corner": "None", "seconds": false, "label": "Time", "pixels": "0000100011111000000110001000100000001000100010000000100011111000000010001000100000001000100010000011111011111000000000000000000000000000000000000010001011111000001000100000100000100010000010000011111000001000000000100001000000000010000100000000001000010000"}, {"layout": "Stacked", "corner": "None", "seconds": true, "label": "Time + seconds", "pixels": "0100111000000000110010100000000001001010000000000100111000000000010010100000000001001010022202221110111000020200000000000222022200000000020002021010111002220222101000100000000010100010000000001110001000000000001001000000000000100100000000000010010000000000"}, {"layout": "Stacked", "corner": "Weather", "seconds": false, "label": "Weather", "pixels": "0100111000000000110010100000000001001010000000000100111000000000010010100004000001001010040404001110111000444030000000000444433300000000004333331010111000333333101000100333333310100010000000001110001000000000001001000000000000100100000000000010010000000000"}, {"layout": "Stacked", "corner": "Weather", "seconds": true, "label": "Weather + seconds", "pixels": "0100111000040000110010100404040001001010004440300100111004444333010010100043333301001010003333331110111003333333000000000000000000000000000000001010111000000000101000100222022210100010000202001110001002220222001001000200020200100100022202220010010000000000"}, {"layout": "Stacked", "corner": "Days", "seconds": false, "label": "Days", "pixels": "0100111000000000110010100000000001001010000000000100111000000000010010100000000001001010000000001110111004040444000000000404000400000000044404441010111000040400101000100004044410100010000000001110001000000000001001000000000000100100000000000010010000000000"}, {"layout": "Stacked", "corner": "Days", "seconds": true, "label": "Days + seconds", "pixels": "0100111000000000110010100000000001001010040404440100111004040004010010100444044401001010000404001110111000040444000000000000000000000000000000001010111000000000101000100222022210100010000202001110001002220222001001000200020200100100022202220010010000000000"}];
+function codeFor(x) {
+  const n = (x?.name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+  return (
+    x?.code ||
+    {
+      "NEW YORK": "NYC",
+      "NEW YORK CITY": "NYC",
+      BARCELONA: "BCN",
+      BANGKOK: "BKK",
+      AMSTERDAM: "AMS",
+      LONDON: "LON",
+      TOKYO: "TYO",
+      MADRID: "MAD",
+      PARIS: "PAR",
+      BERLIN: "BER",
+      VALENCIA: "VLC",
+    }[n] ||
+    n.replace(/[^A-Z]/g, "").slice(0, 3) ||
+    "LOC"
+  );
+}
+async function resizeImage(file) {
+  if (
+    !file ||
+    !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
+    file.size > 12 * 1024 * 1024
+  )
+    throw Error("Choose a PNG, JPEG or WebP under 12 MB.");
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = 16;
+  canvas.height = 10;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "black";
+  ctx.fillRect(0, 0, 16, 10);
+  ctx.imageSmoothingQuality = "high";
+  const scale = Math.min(16 / bitmap.width, 10 / bitmap.height),
+    w = Math.max(1, Math.round(bitmap.width * scale)),
+    h = Math.max(1, Math.round(bitmap.height * scale));
+  ctx.drawImage(
+    bitmap,
+    Math.floor((16 - w) / 2),
+    Math.floor((10 - h) / 2),
+    w,
+    h,
+  );
+  bitmap.close();
+  return Array.from(ctx.getImageData(0, 0, 16, 10).data)
+    .filter((_, i) => i % 4 !== 3)
+    .map((n) => n.toString(16).padStart(2, "0"))
+    .join("");
+}
+const esc = (x) =>
+  String(x ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const btn = (a, t, i = "", cls = "") =>
+  `<button class="${cls}" data-action="${a}" data-index="${i}">${t}</button>`;
+const clock = () => ({
+  kind: "Clock",
+  duration: 15,
+  enabled: true,
+  color: "#26d9ff",
+  tag: "",
+  style: "Default",
+});
+const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities"];
+const css = `
+.faces{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px;margin:6px 0 12px}.faces button{display:grid;justify-items:center;gap:7px;align-content:start;font-size:12px;padding:8px 3px}.faces button[aria-pressed=true]{border:2px solid #23b99c;background:#1a897722}.faces canvas{width:80px;height:80px;max-width:100%;image-rendering:pixelated;background:#081217;border-radius:6px}.choose{grid-column:1/-1}.choose summary{font-size:14px}.choose details{margin:0;padding:10px}.choose .faces{grid-template-columns:repeat(6,1fr)}@media(max-width:850px){.choose .faces{grid-template-columns:repeat(3,1fr)}}@media(max-width:365px){.choose .faces{grid-template-columns:repeat(2,1fr)}}:host{display:block;color:var(--primary-text-color);font:15px/1.45 system-ui;--accent:#57e4c2;--line:var(--divider-color,#8885);--bg:var(--ha-card-background,var(--card-background-color,#fff))}
+*{box-sizing:border-box}main{max-width:1080px;padding:14px;margin:auto}header,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{background:#10252b;color:white;padding:16px;border-radius:18px}h2,h3,p{margin:0}h2{font-size:21px}h3{font-size:16px}small,.hint{color:var(--secondary-text-color);font-size:13px}header small{color:#b4d7d4}.grow{flex:1}section,details{border:1px solid var(--line);border-radius:16px;background:var(--bg);padding:16px;margin:12px 0}summary{cursor:pointer;font-weight:600}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:12px 0}label{display:block;font-size:13px;min-width:0}input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px;min-height:42px}input,select{display:block;width:100%;margin-top:5px;font-size:15px}input[type=checkbox]{display:inline;width:18px;min-height:0;height:18px;vertical-align:middle;accent-color:#008b76;margin:0 6px 0 0}button{cursor:pointer;font-weight:550;font-size:14px}button:hover{border-color:#008b76}button.good{color:#0a2520;background:var(--accent);border:0}.bad{color:#db5847}.slot{border-left:4px solid #21b89d}.slot.muted{border-left-color:#888}.slot .bar button{padding:7px 10px}.n{border-radius:9px;background:#133e43;color:#75efcf;padding:6px 10px}#msg{color:#ffcca3;width:100%;overflow-wrap:anywhere}#msg:empty{display:none}.results{max-height:230px;overflow:auto}.results button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}.entity{overflow-wrap:anywhere}a{color:inherit}.top{position:sticky;top:0;z-index:2}#save{font-weight:bold}footer{text-align:center;padding:15px}input[type=color]{padding:4px}button:disabled{opacity:.45} @media(max-width:540px){main{padding:6px}header,section,details{padding:12px}.bar{gap:5px}.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}.slot .bar button{font-size:13px}.top{position:static}}
+`;
+class PixooStudio extends HTMLElement {
+  setConfig() {
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+  }
+  getCardSize() {
+    return 15;
+  }
+  set hass(h) {
+    const previous=this.h;
+    this.h = h;
+    if(previous && this.c && h.states!==previous.states && this.shadowRoot){
+      const list=this.shadowRoot.getElementById("alert-list");
+      if(list && this.shadowRoot.activeElement?.getAttribute("list")==="alert-list") this.refreshSensors();
+    }
+    if (this.isConnected) this.init();
+  }
+  refreshSensors(){
+    const list=this.$("alert-list");
+    if(list)list.innerHTML=Object.keys(this.h.states).filter(k=>k.startsWith("binary_sensor.")).sort().map(k=>'<option value="'+esc(k)+'"></option>').join("");
+  }
+  connectedCallback() {
+    this.init();
+  }
+  disconnectedCallback() {
+    clearInterval(this.timer);
+    this.timer = null;
+  }
+  call(op, payload = {}) {
+    return this.h.callWS({ type: "pixoo_studio/manage", op, payload });
+  }
+  async init() {
+    if (!this.h || !this.shadowRoot || this.timer) return;
+    this.timer = setInterval(() => this.status(), 5000);
+    if (this.c) {
+      this.status();
+      return;
+    }
+    this.shadowRoot.innerHTML = "<main>Loading Pixoo Studio…</main>";
+    try {
+      this.c = await this.call("load");
+      this.devices = (await this.call("devices")) || {};
+      const ids=Object.keys(this.devices);
+      if(!this.c.displayId && ids.length===1)this.c.displayId=ids[0];
+      const weatherIds=Object.keys(this.h.states).filter(k=>k.startsWith("weather."));
+      if(this.c.weatherEntity===undefined && weatherIds.length===1)this.c.weatherEntity=weatherIds[0];
+      this.render();
+    } catch (e) {
+      this.shadowRoot.innerHTML =
+        "Pixoo Studio · " + esc(e.message) + " · Reload the dashboard.";
+    }
+  }
+  $(id) {
+    return this.shadowRoot.getElementById(id);
+  }
+  async status() {
+    if (!this.$("state")) return;
+    try {
+      const x = await this.call("status");
+      if (this.$("state"))
+        this.$("state").textContent = [x.status, x.error]
+          .filter(Boolean)
+          .join(" · ");
+    } catch {
+      if (this.$("state")) this.$("state").textContent = "Reconnecting…";
+    }
+  }
+  dirty() {
+    this.$("msg").textContent = "Unsaved changes";
+    this.$("save").textContent = "Save & apply";
+  }
+  render() {
+    const r = this.shadowRoot,
+      c = this.c,
+      opened = r.querySelector("details:not([data-gallery]):not(#sources)[open]") != null;
+    const field = (i, k, t, options, type = "text", extra = "") => {
+      let o = i < 0 ? c : c.slots[i],
+        val = o[k] ?? "",
+        at = `data-i="${i}" data-k="${k}"`;
+      if (type === "checkbox")
+        return `<label><input ${at} type=checkbox ${val ? "checked" : ""}>${t}</label>`;
+      let box = options
+        ? `<select ${at}>${options
+            .map((x) => {
+              let [v, label] = Array.isArray(x) ? x : [x, x];
+              return `<option value="${esc(v)}" ${val === v ? "selected" : ""}>${esc(label)}</option>`;
+            })
+            .join("")}</select>`
+        : `<input ${at} type="${type}" value="${esc(val)}" ${extra}>`;
+      return `<label class="${type === "datetime-local" ? "wide" : ""}">${t}${box}</label>`;
+    };
+    const g = (...a) => field(-1, ...a),
+      city = c.cities.map((x) => [x.id, x.name + " · " + x.region]);
+    const picker = (i, k, title) =>
+      `<div class="wide entity"><label>${title}<input autocomplete="off" data-search="${k}" data-i="${i}" placeholder="Search name or entity ID" value="${esc(c.slots[i][k])}"></label><div class="results" id="${k}${i}"></div></div>`;
+    const slot = (s, i) => {
+      let f = (...a) => field(i, ...a),
+        body = "";
+      const loc = c.cities.find((x) => x.id === s.place);
+      if (s.kind === "World clock")
+        body += f("place", "City", [["", "Choose a saved city"], ...city]);
+      if (s.kind.endsWith("lock")) {
+        const layout=s.layout||"Single row", sec=!!s.seconds
+        const extra=s.faceVersion===1||(layout==="Single row"&&sec)?(s.corner||"None"):"None"
+        const tile=extra!=="None"
+        const selected=faces.findIndex(x=>x.layout===layout&&x.corner===extra&&x.seconds===sec)
+        const buttons=(start)=>faces.slice(start,start+6).map((face,n)=>`<button data-action="face" data-index="${i}" data-face="${start+n}" aria-pressed="${selected===start+n}" aria-label="${face.layout} · ${face.label}"><canvas width="96" height="96" data-face="${start+n}" data-slot="${i}"></canvas>${face.label}</button>`).join('')
+        body+=f("color","Clock color",null,"color")+
+          `<label class="wide">Clock layout<select data-i="${i}" data-k="design">${faces.map((face,n)=>`<option value="${n}" ${n===selected?"selected":""}>${face.layout} · ${face.label}</option>`).join("")}</select></label>
+          <div class="choose"><details ${this.showFaces===i?"open":""} data-gallery="${i}"><summary>Browse 12 designs</summary><p>Single row</p><div class="faces">${buttons(0)}</div><p>Stacked</p><div class="faces">${buttons(6)}</div><small>Examples at 18:47. Weather and days use sample values.</small></details></div>`
+        if(!tile){
+          body+=f("tag","Short label",null,"text",'maxlength="4" placeholder="Optional"')
+          if(loc)body+=btn("useCode","Use "+esc(codeFor(loc)),i)
+        }else{
+          if(s.corner==="Days")body+=f("target","Countdown date",null,"date")+'<small class="wide">Amber = days left in the clock’s time zone. Above 99 days you will see +99. The event date shows 00.</small>'
+          if(s.corner==="Weather"){
+            if(s.kind==="Clock"){
+              body+=f("weatherPlace","Weather location",[["home","Home Assistant home"],["phone","Follow GPS entity"],["ip","Home public IP · GeoJS"],...city])
+              if(s.weatherPlace==="phone")body+=picker(i,"tracker","GPS entity")+f("fallback","If GPS is unavailable",[["skip","Show ?"],["home","Home Assistant home"],["ip","Home public IP · GeoJS"],...city])
+            }
+            body+='<small class="wide">Current conditions for '+(s.kind==="Clock"?"the selected location":esc(loc?.name||"the clock city"))+'. External weather uses rounded coordinates. Weather is cached for 30 minutes.</small>'
+          }
+          body+='<small class="wide">This layout hides the short label and keeps it saved.</small>'
+        }
+        if(s.seconds)body+='<small class="wide">Seconds update over Bluetooth while this slot is shown.</small>'
+      }
+      if (s.kind === "Countdown")
+        body +=
+          f(
+            "name",
+            "Event description",
+            null,
+            "text",
+            'maxlength="80" placeholder="Race day"',
+          ) +
+          f(
+            "date",
+            "Target · " + esc(this.h.config.time_zone),
+            null,
+            "datetime-local",
+          ) +
+          f(
+            "tag",
+            "Fixed label",
+            null,
+            "text",
+            'maxlength="4" placeholder="RACE"',
+          );
+      if (s.kind === "Countdown") {
+        body +=
+          '<div class="wide"><label>Countdown image · optional<input type=file accept="image/png,image/jpeg,image/webp" data-upload="' +
+          i +
+          '"></label><small>Fits a 16 × 10 area. Only the small pixel copy is saved. An image overrides the label and uses Fixed mode.</small></div>';
+        if (s.image)
+          body +=
+            '<div class="wide bar"><canvas width="16" height="10" data-picture="' +
+            i +
+            '" style="width:128px;image-rendering:pixelated"></canvas>' +
+            btn("dropImage", "Remove image", i) +
+            "</div>";
+      }
+      if (s.kind === "Weather") {
+        body +=
+          f("place", "Location", [
+            ["home", "Home Assistant home"],
+            ["phone", "Follow GPS entity"],
+            ["ip", "Home public IP · GeoJS"],
+            ...city,
+          ]) +
+          f("day", "Forecast", [
+            ["Now", "Now + today’s range"],
+            "Today",
+            "Tomorrow",
+            ["Both", "Today + tomorrow"],
+            ["All", "Now + today + tomorrow"],
+          ]);
+        if (s.place === "phone") {
+          body +=
+            picker(i, "tracker", "GPS entity · person or device tracker") +
+            f("fallback", "If GPS is unavailable", [
+              ["skip", "Skip this slot"],
+              ["home", "Home Assistant home"],
+              ["ip", "Home public IP · GeoJS"],
+              ...city,
+            ]);
+        }
+        body += f("showCode", "Show city code", null, "checkbox");
+        if (s.showCode)
+          body += f(
+            "code",
+            "Code override",
+            null,
+            "text",
+            'maxlength="3" placeholder="' +
+              esc(
+                loc
+                  ? codeFor(loc)
+                  : s.place === "phone"
+                    ? "GPS"
+                    : s.place === "ip"
+                      ? "Auto"
+                      : "HOM",
+              ) +
+              '"',
+          );
+        body +=
+          '<small class="wide">Blue low on the left · amber high on the right (°C). Multiple forecasts share the slot duration. Rounded coordinates go to Open-Meteo. Home public IP uses GeoJS on the Home Assistant server, even when your phone is away.</small>';
+      }
+      if (s.kind === "Entities")
+        body +=
+          picker(i, "a", "Primary entity") +
+          f("aLabel", "Primary label", null, "text", "maxlength=15") +
+          picker(i, "b", "Second entity (optional)") +
+          f("bLabel", "Second label", null, "text", "maxlength=15");
+      if (["Entities", "Countdown"].includes(s.kind) && !s.image)
+        body += f("style", "Display style", ["Default", "Fixed", "Scroll"]);
+      return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
+    };
+    r.innerHTML = `<style>${css}</style><main><header class="top"><div class=grow><h2>Pixoo Studio</h2><small id=state>16 × 16 · Bluetooth</small></div>${g("active", "Automatic", null, "checkbox")}<button id=save data-action=save class=good>Save</button><small id=msg></small></header>
+ <section><div class=grid>${g("mode", "Display mode", ["Rotation", "Clock only", "Data only"])}${g("style", "Default style", ["Fixed", "Scroll"])}</div>${g("alerts", "Priority alerts", null, "checkbox")}
+<details id="sources" ${(!c.displayId||!this.devices[c.displayId]||r.querySelector("#sources[open]"))?"open":""}><summary>Device, weather &amp; priority sensors</summary><div class=grid>
+${g("displayId","Divoom display",[["","Select a display"],...Object.entries(this.devices)])}
+${g("weatherEntity","Home weather",[["","Automatic"],...Object.entries(this.h.states).filter(([id])=>id.startsWith("weather.")).map(([id,o])=>[id,(o.attributes.friendly_name||id)+" · "+id])])}
+${g("external","Allow external lookups",null,"checkbox")}
+<small class="wide">Off by default. Local weather uses Home Assistant. For city search, remote forecasts, GPS forecasts or IP lookup, enable and save. Open-Meteo receives searches or rounded coordinates. GeoJS sees the Home Assistant server IP only when IP lookup is used.</small>
+${["1","2","3","4"].map(k=>g("alert"+k,"Alert "+k+" · binary sensor",null,"text",'list="alert-list" placeholder="Optional"')+g("label"+k,"Short label",null,"text",'maxlength="4" placeholder="A'+k+'"')).join("")}
+</div><datalist id="alert-list">${Object.keys(this.h.states).filter(k=>k.startsWith("binary_sensor.")).sort().map(k=>'<option value="'+esc(k)+'"></option>').join("")}</datalist>
+<small>When a selected sensor is on, its short code takes priority. Leave unused fields empty.</small></details></section>
+ <details ${opened ? "open" : ""}><summary>Brightness & schedule</summary><div class=grid>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
+ <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
+ <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.0 · Changes apply after saving.</small></footer></main>`;
+    this.paintFaces=()=>{
+      for(const canvas of r.querySelectorAll("canvas[data-face]")){
+        const col=c.slots[+canvas.dataset.slot].color||"#35edda"
+        const colors=["#121e25",col,col+"b8","#d2efff","#ffac1a","#2387ff"]
+        const ctx=canvas.getContext("2d")
+        ctx.clearRect(0,0,96,96)
+        const bitmap=faces[+canvas.dataset.face].pixels
+        for(let j=0;j<256;j++){ctx.fillStyle=colors[bitmap[j]];ctx.fillRect((j%16)*6,Math.floor(j/16)*6,5,5)}
+      }
+    }
+    this.paintFaces()
+    for(const g of r.querySelectorAll("[data-gallery]"))g.ontoggle=()=>{if(g.open)this.showFaces=+g.dataset.gallery;else if(this.showFaces===+g.dataset.gallery)this.showFaces=null}
+    for (const canvas of r.querySelectorAll("canvas[data-picture]")) {
+      let hex = c.slots[+canvas.dataset.picture].image,
+        ctx = canvas.getContext("2d");
+      for (let j = 0; j < 160; j++) {
+        ctx.fillStyle = "#" + hex.slice(j * 6, j * 6 + 6);
+        ctx.fillRect(j % 16, Math.floor(j / 16), 1, 1);
+      }
+    }
+    if (!this.bound) {
+      this.bound = true;
+      for (const ev of ["input", "focusin", "keydown", "click"])
+        r.addEventListener(ev, (e) => this["handle" + ev](e));
+    }
+    this.handleinput = async (e) => {
+      let t = e.target,
+        k = t.dataset.k,
+        i = +t.dataset.i;
+      if (t.dataset.city !== undefined) {
+        c.cities[+t.dataset.city].code = t.value
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, "");
+        t.value = c.cities[+t.dataset.city].code;
+        this.dirty();
+        return;
+      }
+      if (t.dataset.upload !== undefined) {
+        let s = c.slots[+t.dataset.upload];
+        try {
+          s.image = await resizeImage(t.files[0]);
+          this.render();
+          this.dirty();
+        } catch (e) {
+          this.$("msg").textContent = e.message;
+          this.$("msg").scrollIntoView();
+        }
+        return;
+      }
+      if (t.dataset.search) {
+        this.results(t);
+        return;
+      }
+      if (!k) return;
+      if(k==="design"){this.selectFace(i,+t.value);return}
+      let o = i < 0 ? c : c.slots[i];
+      o[k] =
+        t.type === "checkbox"
+          ? t.checked
+          : t.type === "number"
+            ? Number(t.value)
+            : t.value;
+      if(k==="color")this.paintFaces();
+      if (k === "kind")
+        c.slots[i] = {
+          ...clock(),
+          kind: t.value,
+          enabled: o.enabled,
+          duration: o.duration,
+          place: t.value === "Weather" ? "home" : "",
+          day: "Today",
+          tag: "",
+          a: "",
+          b: "",
+          aLabel: "A",
+          bLabel: "B",
+        };
+      if (k === "place") {
+        o.code = "";
+        o.fallback = "skip";
+      }
+      if (k === "code") {
+        o.code = t.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+        t.value = o.code;
+      }
+      if (["kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
+      this.dirty();
+    };
+    this.handlefocusin = (e) => {
+      if(e.target.getAttribute("list")==="alert-list")this.refreshSensors();
+      if (e.target.dataset.search) {
+        e.target.select();
+        this.results(e.target);
+      }
+    };
+    this.handlekeydown = (e) => {
+      if (e.target.id === "query" && e.key === "Enter") this.action("find");
+    };
+    this.handleclick = (e) => {
+      let t = e.target.closest("button");
+      if (t) this.action(t.dataset.action, Number(t.dataset.index), t);
+    };
+    this.status();
+  }
+  results(t) {
+    let i = +t.dataset.i,
+      k = t.dataset.search,
+      s = this.c.slots[i],
+      q = t.value.toLowerCase(),
+      box = this.$(k + i);
+    const ids = Object.keys(this.h.states).filter(
+      (id) => k !== "tracker" || /^(person|device_tracker)\./.test(id),
+    );
+    let list = ids.filter((id) =>
+      (id + " " + (this.h.states[id].attributes.friendly_name || ""))
+        .toLowerCase()
+        .includes(q),
+    );
+    box.innerHTML =
+      (k === "b" ? btn("clear", "Clear second entity", i) : "") +
+      list
+        .slice(0, 60)
+        .map(
+          (id) =>
+            `<button data-index="${i}" data-action="pick" data-key="${k}" data-id="${esc(id)}">${esc(this.h.states[id].attributes.friendly_name || id)}<br><small>${esc(id)}</small></button>`,
+        )
+        .join("") +
+      `<small>${list.length} matches · refine to narrow results</small>`;
+    if (t.value !== (s[k] || "")) {
+      s[k] = t.value.trim();
+      this.dirty();
+    }
+  }
+  selectFace(i,n){
+    const {layout,corner,seconds}=faces[n]
+    Object.assign(this.c.slots[i],{layout,corner,seconds,faceVersion:1})
+    this.render();this.dirty()
+  }
+  async action(a, i, t) {
+    if(a==="face"){this.showFaces=i;this.selectFace(i,+t.dataset.face);return}
+    const c = this.c,
+      l = c.slots;
+    try {
+      if (a === "save") {
+        if (this.saving) return;
+        this.saving = true;
+        try {
+          const copy = JSON.stringify(c),
+            saved = await this.call("save", JSON.parse(copy));
+          c.rev = saved.rev;
+          if (JSON.stringify({ ...c, rev: saved.rev - 1 }) === copy) {
+            this.$("msg").textContent = "Saved";
+            this.$("save").textContent = "Save";
+          }
+          this.status();
+        } finally {
+          this.saving = false;
+        }
+        return;
+      }
+      if (a === "useCode") l[i].tag = codeFor(c.cities.find(x=>x.id===l[i].place));
+      if (a === "dropImage") delete l[i].image;
+      if ((a==="ip"||a==="find")&&!c.external) {
+        this.$("sources").open=true;
+        this.$("found").textContent="Enable external lookups in Device, weather & priority sensors and save first.";
+        return;
+      }
+      if (a === "ip") {
+        this.$("found").textContent = "Checking this connection…";
+        try {
+          const x = await this.call("ip");
+          if (!x.city || !x.timezone || x.latitude==null || x.longitude==null)
+            throw Error();
+          this.found = [
+            {
+              id: String(Date.now()),
+              zone: x.timezone,
+              name: x.city,
+              region:
+                [x.region, x.country].filter(Boolean).join(", ") +
+                " · IP estimate",
+              lat: +Number(x.latitude).toFixed(2),
+              lon: +Number(x.longitude).toFixed(2),
+            },
+          ];
+          this.$("found").innerHTML = btn(
+            "city",
+            "+ " + esc(x.city + " · " + this.found[0].region),
+            0,
+          );
+        } catch {
+          this.$("found").textContent =
+            "IP estimate unavailable. Search by city name or use Home Assistant home.";
+        }
+        return;
+      }
+      if (a === "find") {
+        this.$("found").textContent = "Searching…";
+        this.found = await this.call("search", { q: this.$("query").value });
+        this.$("found").innerHTML =
+          this.found
+            .map((x, n) =>
+              btn("city", "+ " + esc(x.name + " · " + x.region), n),
+            )
+            .join("") || "No results";
+        return;
+      }
+      if (a === "city" && !c.cities.some((x) => x.id === this.found[i].id))
+        c.cities.push(this.found[i]);
+      if (a === "forget") {
+        if (
+          l.some(
+            (s) => s.weatherPlace === c.cities[i].id || s.place === c.cities[i].id || s.fallback === c.cities[i].id,
+          )
+        )
+          throw Error("Change the slots using this city first.");
+        c.cities.splice(i, 1);
+      }
+      if (a === "add") l.push(clock());
+      if (a === "remove" && l.length > 1) l.splice(i, 1);
+      if (a === "copy") l.splice(i + 1, 0, { ...l[i] });
+      if (a === "up" || a === "down") {
+        let j = i + (a === "up" ? -1 : 1);
+        [l[i], l[j]] = [l[j], l[i]];
+      }
+      if (a === "pick") l[i][t.dataset.key] = t.dataset.id;
+      if (a === "clear") l[i].b = "";
+      this.render();
+      this.dirty();
+      if (a === "add")
+        this.shadowRoot
+          .querySelectorAll(".slot")
+          [l.length - 1].scrollIntoView({ block: "center" });
+    } catch (e) {
+      this.$("msg").textContent = e.message || String(e);
+      if (a === "find") this.$("found").textContent = "Search failed";
+      this.$("msg").scrollIntoView({ block: "nearest" });
+    }
+  }
+}
+if (!customElements.get("pixoo-studio"))
+  customElements.define("pixoo-studio", PixooStudio);
+
+class PixooStudioPanel extends PixooStudio {
+  constructor() {
+    super();
+    this.setConfig();
+  }
+  connectedCallback() {
+    this.style.cssText="display:block;height:100%;overflow:auto;background:var(--primary-background-color)";
+    super.connectedCallback();
+  }
+}
+if (!customElements.get("pixoo-studio-panel"))
+  customElements.define("pixoo-studio-panel", PixooStudioPanel);

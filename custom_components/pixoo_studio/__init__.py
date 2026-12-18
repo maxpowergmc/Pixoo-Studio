@@ -154,6 +154,9 @@ def validate(hass, c):
                         "Invalid entity ID",
                     )
         if s["kind"] == "Countdown":
+            shade = s.get("countdownColor", "#00d2ff")
+            require(isinstance(shade, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", shade),
+                    "Choose a valid countdown color")
             require(
                 clean(s.get("name", "")) or s.get("image"),
                 "Enter a description or add an image",
@@ -535,6 +538,8 @@ class Studio:
                         return 0.01
                 return 0.01
             if kind == "Countdown":
+                shade = s.get("countdownColor")
+                rgb = list(bytes.fromhex(shade[1:])) if shade else None
                 until = time.monotonic() + duration
                 if s.get("image"):
                     style = "Fixed"
@@ -547,16 +552,16 @@ class Studio:
                             await self.send(
                                 "raw",
                                 raw=(
-                                    image_countdown(s["image"], rows[1])
+                                    image_countdown(s["image"], rows[1], rgb)
                                     if s.get("image")
-                                    else frame(rows)
+                                    else frame(rows, value_rgb=rgb)
                                 ),
                             )
                         else:
                             await self.send(
                                 "text",
                                 text=clean(text)[:240],
-                                foreground_color=[0, 225, 255],
+                                foreground_color=rgb or [0, 225, 255],
                                 background_color=[0, 0, 0],
                             )
                         last = mark
@@ -687,7 +692,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.0.4"
+MODULE = "/pixoo-studio-ui/card.js?v=1.0.5"
 
 
 async def async_setup(hass, config):

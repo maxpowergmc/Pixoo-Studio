@@ -71,7 +71,7 @@ def glyphs(s):
     return s[:4], -1
 
 
-def frame(rows, alarm=False):
+def frame(rows, alarm=False, value_rgb=None):
     base = [
         68,
         0,
@@ -98,6 +98,8 @@ def frame(rows, alarm=False):
         36,
         22,
     ]
+    if value_rgb is not None:
+        base[18:21] = value_rgb
     buf = [0] * 64
     for i, line in enumerate(rows[:2]):
         s, dot = glyphs(line)
@@ -640,7 +642,7 @@ def city_code(city):
     ).upper()[:3]
 
 
-def image_countdown(bitmap, label):
+def image_countdown(bitmap, label, value_rgb=None):
     # 16-colour Pixoo single image. 160 pixels are stored as RGB hex.
     raw = bytes.fromhex(bitmap)
     colors = [tuple(raw[i : i + 3]) for i in range(0, len(raw), 3)]
@@ -648,7 +650,7 @@ def image_countdown(bitmap, label):
     def distance(a, b):
         return sum((x - y) ** 2 for x, y in zip(a, b))
 
-    palette = [(0, 0, 0), (0, 210, 255)]
+    palette = [(0, 0, 0), tuple(value_rgb or (0, 210, 255))]
     from collections import Counter
 
     counts = Counter(colors)

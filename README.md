@@ -146,6 +146,14 @@ Select **Add slot → Sound level**, choose the duration and save. Pixoo measure
 
 Leave **Follow meter with animation** off for the native meter alone. Turn it on and choose a microphone effect to show a sound-reactive animation during the final third of the slot (up to three seconds). Both parts fit within the selected duration. The device controls the meter layout.
 
+### Sound level schedule
+
+Use **Automatic** with **Rotation** or **Data only**. Existing slots keep **Every rotation**.
+
+- **Daily** uses the Home Assistant time zone. Set a start and an end, a minute limit, or both. The earlier cutoff wins. For example, 22:30 to 01:00 with a 45-minute limit ends at 23:15. Clear the end field to use only minutes. Set minutes to zero for the end time alone.
+- **Timer** starts once when you save. Choose 1–1440 minutes. The deadline survives a restart. Choose **Restart on save** to run it again. Changing the minutes or re-enabling the slot also arms a new timer.
+- **Continuous** keeps the meter on screen for the window. Leave it off to include the slot in rotation only during that period. Priority alerts and the display off timer can interrupt the meter. When the window ends, normal rotation resumes. Scheduling never powers on a sleeping display.
+
 ## Transfer speed
 
 Choose **Add slot → Transfer speed**. Search for a current download or upload speed sensor from Transmission, NZBGet, your NAS or another integration. Only sensors with recognized rate units appear. Pick a separate slot for each direction you want to monitor.

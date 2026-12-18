@@ -1,3 +1,8 @@
+# 1.6.0
+
+- Schedule Sound level daily, including overnight, or run a one-time timer.
+- Choose continuous display or a timed slot in rotation. Combine end time and elapsed minutes.
+
 # 1.5.0
 
 - Add a Sound level slot for the native Pixoo meter with an optional microphone effect.

@@ -242,7 +242,7 @@ const clock = () => ({
   tag: "",
   style: "Default",
 });
-const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", ["Power off","Display off"]];
+const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", "Transfer speed", ["Power off","Display off"]];
 const musicSamples=[["Levels", "000000 00df91 ffc133 ff4058", "0000000000000000000000000003000003000000000300000300000000330000030000000033000022200000002200002220000000222000222000200022200022200022002220021110001101111001111001110111100111110111111110011111011111111111111101111111111111111111111111111111111111111111"], ["Mirror", "000000 00deff 7764ff ff48bb", "0000000000000000030000000003000003000000003300003330000000333000222000220022200222200222022220021111011111111111111111111111111111111111111111111111011111111111222002220222200222200022002220023330000000333000030000000033000003000000000300000000000000000000"], ["Wave", "000000 1666ff 12dbfc eaffff", "0000000000000000000000000100000000000000121000000000000023200000000000013230000000000012213000000000012310110000000112320002000110023331000300023113321000021003323321000001201213311000000031210220000000003230011000000000133000000000000003100000000000000100"], ["Orbit", "000000 ff347d ff7e32 ffed84", "0000000000000000000000001100000000003000111200000003300011122000003333000122220000223000000233000222200000033330022200000000333001110000000000000111100000000000001100000001000000000030021111000000033322211000000003332221000000000033220000000000000000000000"], ["Rain", "000000 104bac 00e69d c8ffdc", "3011012100000002001101210000000200210221000000020122023100000103012202020000010001320302010011000103100201101100020010030110121002001000011012100200100002102210030020001220231000002000122020200000200013203020000030001031002010000000200100301000000020010000"], ["Pulse", "000000 6e30f7 f53dca ffd7fc", "0003322222233000003221111112230003221100001122303221000000001223321000333300012321100322223001122100322112230012210032100123001221003210012300122100322112230012211003222230011232100033330001233221000000001223032211000011223000322111111223000003322222233000"]];
 const css = `
 .effects{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:12px 0}
@@ -379,8 +379,14 @@ class PixooStudio extends HTMLElement {
     c.motion ??= 0;
     c.effectPhotos ??= {};
     const remote=c.engine==="Playback";
-    const choices=remote?musicSamples.map((x,i)=>[i,x[0]]):Object.keys(c.effectPhotos).map(id=>[+id,"Effect "+id]);
-    const gallery=choices.map(([i,title])=>`<button data-action="pickEffect" data-index="${i}" aria-pressed="${i===(remote?c.motion:c.visual)}"><canvas width="16" height="16" data-effect="${i}"></canvas>${remote?(i+1)+" · ":""}${esc(title)}</button>`).join("");
+    c.effectCount ??= 12;
+    if(c.visual>=c.effectCount)c.visual=0;
+    const choices=remote?musicSamples.map((x,i)=>[i,x[0]]):
+      Array.from({length:c.effectCount},(_,i)=>[i,"Effect "+(i+1)]);
+    const gallery=choices.map(([i,title])=>{
+      const preview=remote||c.effectPhotos[i]?`<canvas width="16" height="16" data-effect="${i}"></canvas>`:"";
+      return `<button data-action="pickEffect" data-index="${i}" aria-pressed="${i===(remote?c.motion:c.visual)}">${preview}${remote?(i+1)+" · ":""}${esc(title)}</button>`;
+    }).join("");
     c.interval ??= "Slot";
     c.musicOnly ??= true;
     const playerIds=[...new Set([...c.players,...Object.keys(this.h.states).filter(id=>id.startsWith("media_player."))])];
@@ -563,6 +569,13 @@ class PixooStudio extends HTMLElement {
         body +=
           '<small class="wide">City code on the right, icon on the left. Without a code the icon is centered. Blue low on the left · amber high on the right (°C). Multiple forecasts share the slot duration. Rounded coordinates go to Open-Meteo. Home public IP uses GeoJS on the Home Assistant server, even when your phone is away.</small>';
       }
+      if (s.kind === "Transfer speed"){
+        s.unit ??= "MB/s";
+        s.hideIdle ??= true;
+        body+=picker(i,"a","Download or upload speed")+
+          f("unit","Display unit",["MB/s","kB/s","MiB/s","KiB/s","GB/s","Mbit/s","Gbit/s","B/s"])+
+          f("hideIdle","Hide when idle",null,"checkbox");
+      }
       if (s.kind === "Entities")
         body +=
           picker(i, "a", "Primary entity") +
@@ -590,24 +603,27 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
 <small class="wide">Set fixed brightness to 0 for the day/night schedule. Set minutes to 0 to disable the timed change. Saving, powering on or restarting Home Assistant resets timers.</small>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
  <section><div class=bar><h3 class=grow>Music visualizer</h3>${g("music","Enabled",null,"checkbox")}</div>
  ${c.music?`<div class=grid>
- <label class=wide>Add player<select data-player><option value="">Select a media player…</option>${playerOptions}</select></label>
+ ${remote?`<label class=wide>Add player<select data-player><option value="">Select a media player…</option>${playerOptions}</select></label>`:""}
  ${g("musicSeconds","Duration (seconds)",null,"number","min=1 max=86400")}
  ${g("interval","Show visualizer",[["Slot","Between slots"],["Cycle","Between full rotations"]])}
  ${g("engine","Visualizer mode",[["Playback","Playback animation"],["Mic","Pixoo microphone"]])}
- ${remote?"":g("visual","Effect number",null,"number","min=0 max=255")}</div>
+ </div>
+ ${remote?"":`<div class=bar><strong>Microphone effects</strong><span class=grow></span>
+ ${btn("fewerEffects","−",0)}<span>${c.effectCount}</span>${btn("moreEffects","+",0)}</div>
+ <small>Match the count in the Divoom app. Effect 1 sends ID 0.</small>`}
  ${gallery?`<div class=effects>${gallery}</div>`:""}
  <div class="bar effect-tools">${btn("testEffect","Test on Pixoo · 5s")}
- ${remote?"":`<label class=upload>Attach preview<input type=file data-effect-photo accept="image/png,image/jpeg,image/webp"></label>
+ ${remote?"":`<label class=upload>Attach previews<input type=file multiple data-effect-photo accept="image/png,image/jpeg,image/webp"></label>
  ${btn("removePhoto","Remove preview")}`}
  <small id=effectStatus role=status></small></div>
- ${c.players.map((id,j)=>`<div class="bar entity"><span class=grow>${esc(playerName(id))} <small>${esc(id)}</small></span>${btn("removePlayer","Remove",j,"bad")}</div>`).join("")}
- <div class=bar style="margin-top:12px">${g("musicOnly","Music only",null,"checkbox")}<small>${remote?"Playback triggers motion · No audio analysis":"Room sound · Attach a square photo per effect number"}</small></div>`:""}</section>
+ ${remote?` ${c.players.map((id,j)=>`<div class="bar entity"><span class=grow>${esc(playerName(id))} <small>${esc(id)}</small></span>${btn("removePlayer","Remove",j,"bad")}</div>`).join("")}
+ <div class=bar style="margin-top:12px">${g("musicOnly","Music only",null,"checkbox")}<small>Playback triggers motion · No audio analysis</small></div>`:"<small>Uses room sound during rotation. No player required.</small>"}`:""}</section>
  <section><div class=bar><h3 class=grow>Notifications · ${c.notifications.length}</h3>
  ${btn("addNotice","+ Add notification","","good")}</div>
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.3.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.4.0 · Changes apply after saving.</small></footer></main>`;
     for(const canvas of r.querySelectorAll("canvas[data-effect]")){
       const id=+canvas.dataset.effect, ctx=canvas.getContext("2d");
       const colors=remote?musicSamples[id][1].split(" "):null;
@@ -659,8 +675,12 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       if(t.dataset.effectPhoto!==undefined){
         const id=c.visual;
         try{
-          if(!Number.isInteger(id)||id<0||id>255)throw Error("Choose an effect number");
-          c.effectPhotos[id]=await resizeImage(t.files[0],false,16);
+          const files=Array.from(t.files);
+          if(!files.length)return;
+          if(id+files.length>c.effectCount)throw Error("Too many previews for the remaining effects");
+          const photos={};
+          for(const [j,file] of files.entries())photos[id+j]=await resizeImage(file,false,16);
+          Object.assign(c.effectPhotos,photos);
           this.render();this.dirty();
         }catch(error){this.$("effectStatus").textContent=error.message}
         return;
@@ -776,7 +796,10 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       q = t.value.toLowerCase(),
       box = this.$(k + i);
     const ids = Object.keys(this.h.states).filter(
-      (id) => k !== "tracker" || /^(person|device_tracker)\./.test(id),
+      (id) => s.kind==="Transfer speed" ?
+        id.startsWith("sensor.") && /^[kKMGT]?i?(bytes?|Bytes?|bits?|B|b)(\/s|ps|\/sec)$/.test(
+          String(this.h.states[id].attributes.unit_of_measurement||"").replaceAll(" ","")) :
+        k !== "tracker" || /^(person|device_tracker)\./.test(id),
     );
     let list = ids.filter((id) =>
       (id + " " + (this.h.states[id].attributes.friendly_name || ""))
@@ -808,11 +831,15 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
     const c = this.c,
       l = c.slots;
     try {
+      if(a==="fewerEffects"||a==="moreEffects"){
+        c.effectCount=Math.max(1,Math.min(256,c.effectCount+(a==="moreEffects"?1:-1)));
+        c.visual=Math.min(c.visual,c.effectCount-1);
+      }
       if(a==="pickEffect")c[c.engine==="Playback"?"motion":"visual"]=i;
       if(a==="removePhoto")delete c.effectPhotos[c.visual];
       if(a==="testEffect"){
         const {engine,visual,motion}=c;
-        await this.call("test_effect",{engine,visual,motion});
+        await this.call("test_effect",{engine,visual,motion,effectCount:c.effectCount});
         const feedback=this.$("effectStatus");
         if(feedback)feedback.textContent="Test queued";
         return;

@@ -648,7 +648,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.0.2"
+MODULE = "/pixoo-studio-ui/card.js?v=1.0.3"
 
 
 async def async_setup(hass, config):

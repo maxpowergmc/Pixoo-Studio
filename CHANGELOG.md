@@ -1,3 +1,9 @@
+# 1.4.0
+
+- Enable the Pixoo microphone directly in Rotation mode without a media player. Enable it again after upgrading.
+- Select numbered effects from an adjustable gallery with optional batch preview uploads.
+- Show a single transfer rate, convert units and skip idle sensors.
+
 # 1.3.0
 
 - Choose from six local playback animations with static previews. No microphone required.

@@ -140,20 +140,27 @@ In **Rotation**, enable **Automatic** and choose **+ Add slot → Type → Displ
 
 The display uses `divoom.off` and stays asleep across saves and Home Assistant restarts. Priority alerts pause too. **Save & resume** uses `divoom.on`, enables Automatic and starts from the first slot. Move or disable an immediate first Display off slot before waking. Bluetooth commands and pending weather requests can delay a transition.
 
+## Transfer speed
+
+Choose **Add slot → Transfer speed**. Search for a current download or upload speed sensor from Transmission, NZBGet, your NAS or another integration. Only sensors with recognized rate units appear. Pick a separate slot for each direction you want to monitor.
+
+The default is **MB/s** (megabytes per second). Choose kB/s, MiB/s, KiB/s, GB/s, Mbit/s, Gbit/s or B/s if preferred. Conversion uses the entity unit. For example, 80 Mbit/s displays as 10 MB/s. On the fixed display the number sits above the abbreviated unit. Lowercase b indicates bits. LOW and HIGH indicate values outside the four-digit range. Scroll uses the full unit. Fixed mode checks the latest Home Assistant value every second during the slot. **Hide when idle** skips zero rates. Unavailable readings are always skipped.
+
 ## Music visualizer
 
-1. Set the display mode to **Rotation** and turn on **Automatic**.
-2. Enable **Music visualizer**. Under **Add player**, choose one or more Home Assistant media players. Select Spotify or the device playing Apple Music, such as a compatible speaker or Apple TV.
-3. Choose a duration in seconds (1–86400) and a visualizer mode. Use **Test on Pixoo · 5s** to preview it on an active display.
-4. Choose **Between slots** for visualizer → clock → visualizer → weather and so on. **Between full rotations** plays the visualizer once per complete pass. Save the settings.
+1. Enable **Automatic**, select **Rotation**, then enable **Music visualizer → Pixoo microphone**. The microphone option starts disabled on upgrade to avoid activating it unexpectedly.
+2. Select an effect and try **Test on Pixoo · 5s**. Adjust duration and choose **Between slots** or **Between full rotations**. Save to activate. Disable and save to return to the regular rotation.
+3. No player or music account is required. Pixoo reacts to room sound during its scheduled turns, including other noises. A quiet room does not automatically skip the slot.
+
+**Microphone effects** starts at 12 as a provisional count. The [Divoom integration](https://github.com/d03n3rfr1tz3/hass-divoom#mode-visualization) does not supply a device-specific catalog. Use **−** or **+** to match the number of unique effects in your Divoom app. The first tile sends Bluetooth ID 0. Higher IDs may repeat on some devices.
+
+Select a tile and use **Attach previews** to add a square image or multiple images in order starting at that tile. Save to keep the 16 × 16 thumbnails locally. Tiles without a reference show the effect number. Reducing the count hides extra previews without erasing them.
 
 **Playback animation** works even with headphones or a remote player. Select the Spotify account entity in Home Assistant for playback across devices. The six thumbnails show the actual first frame of each local animation. Playback state triggers motion independent of the audio, beat or track. Account updates may be delayed.
 
 ![Playback animation previews](pixoo-motion.png)
 
-**Pixoo microphone** (default) uses device-specific effect numbers. Select a number, test it, then use **Attach preview** with a square photo of your display. Only a resized 16 × 16 thumbnail is stored with your settings when you save. Click a thumbnail to recall its number. This mode uses the native `divoom.visualization` action. Its microphone reacts to nearby sound, including other noises. Headphones and remote speakers may produce little movement. Pixoo Studio reads player state and metadata locally. It does not retrieve the audio stream or require music service credentials.
-
-**Music only** checks media type and falls back to artist or music app metadata when the type is missing. If the player reports only playback state, turn this option off for that set of players. Video playback may then activate the visualizer. When all players pause or stop, normal rotation resumes. Priority notifications can interrupt the visualizer.
+Only **Playback animation** needs a player selected under **Add player**. **Music only** checks media type and falls back to artist or music app metadata when the type is missing. If the player reports only playback state, turn this option off for that set of players. Video playback may then activate the visualizer. When all players pause or stop, normal rotation resumes. Priority notifications can interrupt the visualizer.
 
 ## Notifications
 

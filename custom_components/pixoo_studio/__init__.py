@@ -12,6 +12,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.core import callback
 from homeassistant.util import slugify
 from .local import local_weather
+from .effects import EFFECTS, motion_frame
 from .display import (
     clean,
     frame,
@@ -188,13 +189,24 @@ def playing(hass, c):
     return False
 
 
+def validate_effect(c):
+    require(c.get("engine", "Mic") in ("Mic", "Playback"), "Choose a visualizer mode")
+    require(number(c.get("motion", 0), 0, len(EFFECTS) - 1), "Choose a playback effect")
+    require(number(c.get("visual", 2), 0, 255), "Choose an effect number from 0 to 255")
+
+
 def validate(hass, c):
+    validate_effect(c)
+    thumbs = c.get("effectPhotos", {})
+    require(isinstance(thumbs, dict) and len(thumbs) <= 256 and all(
+        isinstance(k, str) and re.fullmatch(r"[0-9]{1,3}", k) and int(k) <= 255
+        and isinstance(v, str) and re.fullmatch(r"[0-9a-f]{1536}", v)
+        for k, v in thumbs.items()), "Check effect previews")
     players = c.get("players", [])
     require(isinstance(players, list) and all(isinstance(x, str) and
             re.fullmatch(r"media_player[.][a-z0-9_]+", x) for x in players), "Check music players")
     require(not c.get("music") or players, "Select a media player")
     require(number(c.get("musicSeconds", 20), 1, 86400), "Visualizer duration must be 1–86400 seconds")
-    require(number(c.get("visual", 2), 0, 255), "Choose a visualizer number from 0 to 255")
     require(c.get("interval", "Slot") in ("Slot", "Cycle"), "Choose a visualizer interval")
     for option in ("music", "musicOnly"):
         require(isinstance(c.get(option, False), bool), "Check music options")
@@ -341,6 +353,7 @@ class Studio:
         self.music_due = True
         self.visualizing = False
         self.music_failed = False
+        self.effect_test = None
         self.protected = False
         self.started = time.monotonic()
         self.off_at = None
@@ -604,6 +617,19 @@ class Studio:
         self.music_due = False
         self.visualizing = True
         self.last_notice = None
+        if c.get("engine") == "Playback":
+            effect = c.get("motion", 0)
+            self.status = "Playback · " + EFFECTS[effect][0]
+            start = time.monotonic()
+            end = start + c.get("musicSeconds", 20)
+            while not self.wake.is_set() and time.monotonic() < end:
+                tick = int((time.monotonic() - start) * 5)
+                await self.send("raw", raw=motion_frame(effect, tick))
+                try:
+                    await self.wait(min(.2, max(0, end - time.monotonic())))
+                except TimeoutError:
+                    pass
+            return .01
         try:
             await self.send("visualization", number=c.get("visual", 2))
         except Exception:
@@ -645,6 +671,10 @@ class Studio:
                 continue
             self.protected = True
             return await self.show_notice(c, key, rule, entity)
+        if self.effect_test is not None:
+            test, self.effect_test = self.effect_test, None
+            self.protected = True
+            return await self.visualize(test)
         slots = c["slots"]
         rules = c.get("notifications", []) if c["mode"] == "Rotation" else []
         size = len(slots) + len(rules)
@@ -881,6 +911,13 @@ async def manage(hass, connection, msg):
     try:
         if op == "devices":
             result = devices(hass)
+        elif op == "test_effect":
+            require(studio.c["active"] and not studio.c.get("sleeping"), "Use Save & resume first")
+            validate_effect(payload)
+            studio.effect_test = dict(engine=payload.get("engine", "Mic"), visual=payload.get("visual", 2),
+                                      motion=payload.get("motion", 0), musicSeconds=5)
+            studio.wake.set()
+            result = True
         elif op == "test_notice":
             result = queue_test(hass, studio, payload)
         elif op == "ip":
@@ -967,7 +1004,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.2.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.3.0"
 
 
 async def async_setup(hass, config):

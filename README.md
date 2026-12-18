@@ -144,10 +144,14 @@ The display uses `divoom.off` and stays asleep across saves and Home Assistant r
 
 1. Set the display mode to **Rotation** and turn on **Automatic**.
 2. Enable **Music visualizer**. Under **Add player**, choose one or more Home Assistant media players. Select Spotify or the device playing Apple Music, such as a compatible speaker or Apple TV.
-3. Choose a duration in seconds (1–86400) and an effect number supported by your Pixoo. The default is effect 2 for 20 seconds.
+3. Choose a duration in seconds (1–86400) and a visualizer mode. Use **Test on Pixoo · 5s** to preview it on an active display.
 4. Choose **Between slots** for visualizer → clock → visualizer → weather and so on. **Between full rotations** plays the visualizer once per complete pass. Save the settings.
 
-When any selected player reports playback, the display uses the native `divoom.visualization` action. Its microphone reacts to nearby sound, including other noises. Headphones and remote speakers may produce little movement. Pixoo Studio reads player state and metadata locally. It does not retrieve the audio stream or require music service credentials.
+**Playback animation** works even with headphones or a remote player. Select the Spotify account entity in Home Assistant for playback across devices. The six thumbnails show the actual first frame of each local animation. Playback state triggers motion independent of the audio, beat or track. Account updates may be delayed.
+
+![Playback animation previews](pixoo-motion.png)
+
+**Pixoo microphone** (default) uses device-specific effect numbers. Select a number, test it, then use **Attach preview** with a square photo of your display. Only a resized 16 × 16 thumbnail is stored with your settings when you save. Click a thumbnail to recall its number. This mode uses the native `divoom.visualization` action. Its microphone reacts to nearby sound, including other noises. Headphones and remote speakers may produce little movement. Pixoo Studio reads player state and metadata locally. It does not retrieve the audio stream or require music service credentials.
 
 **Music only** checks media type and falls back to artist or music app metadata when the type is missing. If the player reports only playback state, turn this option off for that set of players. Video playback may then activate the visualizer. When all players pause or stop, normal rotation resumes. Priority notifications can interrupt the visualizer.
 

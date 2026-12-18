@@ -1,3 +1,8 @@
+# 1.3.0
+
+- Choose from six local playback animations with static previews. No microphone required.
+- Test effects for five seconds and attach your own previews to device-specific microphone effects.
+
 # 1.2.0
 
 - Show active notifications in rotation alongside immediate alerts. Existing rules use Auto.

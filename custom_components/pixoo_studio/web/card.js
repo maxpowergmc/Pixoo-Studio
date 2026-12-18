@@ -242,7 +242,7 @@ const clock = () => ({
   tag: "",
   style: "Default",
 });
-const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", "Transfer speed", ["Power off","Display off"]];
+const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", "Transfer speed", "Sound level", ["Power off","Display off"]];
 const musicSamples=[["Levels", "000000 00df91 ffc133 ff4058", "0000000000000000000000000003000003000000000300000300000000330000030000000033000022200000002200002220000000222000222000200022200022200022002220021110001101111001111001110111100111110111111110011111011111111111111101111111111111111111111111111111111111111111"], ["Mirror", "000000 00deff 7764ff ff48bb", "0000000000000000030000000003000003000000003300003330000000333000222000220022200222200222022220021111011111111111111111111111111111111111111111111111011111111111222002220222200222200022002220023330000000333000030000000033000003000000000300000000000000000000"], ["Wave", "000000 1666ff 12dbfc eaffff", "0000000000000000000000000100000000000000121000000000000023200000000000013230000000000012213000000000012310110000000112320002000110023331000300023113321000021003323321000001201213311000000031210220000000003230011000000000133000000000000003100000000000000100"], ["Orbit", "000000 ff347d ff7e32 ffed84", "0000000000000000000000001100000000003000111200000003300011122000003333000122220000223000000233000222200000033330022200000000333001110000000000000111100000000000001100000001000000000030021111000000033322211000000003332221000000000033220000000000000000000000"], ["Rain", "000000 104bac 00e69d c8ffdc", "3011012100000002001101210000000200210221000000020122023100000103012202020000010001320302010011000103100201101100020010030110121002001000011012100200100002102210030020001220231000002000122020200000200013203020000030001031002010000000200100301000000020010000"], ["Pulse", "000000 6e30f7 f53dca ffd7fc", "0003322222233000003221111112230003221100001122303221000000001223321000333300012321100322223001122100322112230012210032100123001221003210012300122100322112230012211003222230011232100033330001233221000000001223032211000011223000322111111223000003322222233000"]];
 const css = `
 .effects{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:12px 0}
@@ -569,6 +569,13 @@ class PixooStudio extends HTMLElement {
         body +=
           '<small class="wide">City code on the right, icon on the left. Without a code the icon is centered. Blue low on the left · amber high on the right (°C). Multiple forecasts share the slot duration. Rounded coordinates go to Open-Meteo. Home public IP uses GeoJS on the Home Assistant server, even when your phone is away.</small>';
       }
+      if (s.kind === "Sound level"){
+        s.animate ??= false;
+        s.effect ??= c.visual;
+        if(s.effect>=c.effectCount)s.effect=0;
+        body+=f("animate","Follow meter with animation",null,"checkbox");
+        if(s.animate)body+=f("effect","Microphone effect",Array.from({length:c.effectCount},(_,n)=>[n,"Effect "+(n+1)]));
+      }
       if (s.kind === "Transfer speed"){
         s.unit ??= "MB/s";
         s.hideIdle ??= true;
@@ -582,7 +589,7 @@ class PixooStudio extends HTMLElement {
           f("aLabel", "Primary label", null, "text", "maxlength=15") +
           picker(i, "b", "Second entity (optional)") +
           f("bLabel", "Second label", null, "text", "maxlength=15");
-      if (s.kind !== "Power off")
+      if (s.kind !== "Power off" && s.kind!=="Sound level")
         body += f("style", "Display style", ["Default", "Fixed", "Scroll"]);
       return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${s.kind === "Power off" ? f("offMinutes", "Display off after (minutes)", null, "number", "min=0 max=1440") + '<small class="wide">Screen only. The device stays powered. In Rotation, use 0 to blank the screen after a display slot. A delay starts on the first visit and keeps running across loops. Save & resume restarts rotation.</small>' : f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
     };
@@ -623,7 +630,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.4.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.5.0 · Changes apply after saving.</small></footer></main>`;
     for(const canvas of r.querySelectorAll("canvas[data-effect]")){
       const id=+canvas.dataset.effect, ctx=canvas.getContext("2d");
       const colors=remote?musicSamples[id][1].split(" "):null;
@@ -723,6 +730,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           : t.type === "number"
             ? Number(t.value)
             : t.value;
+      if(k==="effect")o.effect=Number(t.value);
       if(i < -1){
         if(k==="icon"){
           o.image=o.icon==="Custom"?o.custom:noticeBitmap(o.icon);
@@ -765,7 +773,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         o.code = t.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
         t.value = o.code;
       }
-      if (["engine","music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
+      if (["animate","engine","music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
       this.dirty();
     };
     this.handlefocusin = (e) => {

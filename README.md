@@ -140,6 +140,14 @@ In **Rotation**, enable **Automatic** and choose **+ Add slot → Type → Displ
 
 The display uses `divoom.off` and stays asleep across saves and Home Assistant restarts. Priority alerts pause too. **Save & resume** uses `divoom.on`, enables Automatic and starts from the first slot. Move or disable an immediate first Display off slot before waking. Bluetooth commands and pending weather requests can delay a transition.
 
+## Standalone effects
+
+Choose **Rotation → + Add slot → Type → Effect**, select a design and set **Seconds per slot**. Use **Test on Pixoo · 5s** to preview it, then **Save & apply**. All seven animations work without a player.
+
+![K.I.T.T. animated voice panel](pixoo-kitt.gif)
+
+**K.I.T.T.** lights the red horizontal segments from the middle outwards. The outer columns mirror each other at a lower level. The indicator lights stay fixed. A simulated speech rhythm drives the display independently of microphone input. The same effect is available under **Music visualizer → Playback animation**. Bluetooth throughput can affect frame rate.
+
 ## Sound level
 
 Select **Add slot → Sound level**, choose the duration and save. Pixoo measures room sound with its own microphone and displays its native noise meter. No Home Assistant sensor or media player is required. The slot works independently of Music visualizer. Pixoo Studio starts and stops the meter without receiving audio or decibel readings.
@@ -166,11 +174,13 @@ The default is **MB/s** (megabytes per second). Choose kB/s, MiB/s, KiB/s, GB/s,
 2. Select an effect and try **Test on Pixoo · 5s**. Adjust duration and choose **Between slots** or **Between full rotations**. Save to activate. Disable and save to return to the regular rotation.
 3. No player or music account is required. Pixoo reacts to room sound during its scheduled turns, including other noises. A quiet room does not automatically skip the slot.
 
-**Microphone effects** starts at 12 as a provisional count. The [Divoom integration](https://github.com/d03n3rfr1tz3/hass-divoom#mode-visualization) does not supply a device-specific catalog. Use **−** or **+** to match the number of unique effects in your Divoom app. The first tile sends Bluetooth ID 0. Higher IDs may repeat on some devices.
+**Microphone effects** offers 12 presets on the original Pixoo. Higher saved selections wrap to their equivalent preset (13 becomes 1). The same limit applies to Sound level.
 
-Select a tile and use **Attach previews** to add a square image or multiple images in order starting at that tile. Save to keep the 16 × 16 thumbnails locally. Tiles without a reference show the effect number. Reducing the count hides extra previews without erasing them.
+Select a tile and use **Attach previews** to add a square image or multiple images in order starting at that tile. Save to keep the 16 × 16 thumbnails locally. Tiles without a reference show the effect number.
 
-**Playback animation** works even with headphones or a remote player. Select the Spotify account entity in Home Assistant for playback across devices. The six thumbnails show the actual first frame of each local animation. Playback state triggers motion independent of the audio, beat or track. Account updates may be delayed.
+**Playback animation** works even with headphones or a remote player. Select the Spotify account entity in Home Assistant for playback across devices. The seven thumbnails show the actual first frame of each local animation. Playback state triggers motion independent of the audio, beat or track. Account updates may be delayed.
+
+Pick three colors per animation. The preview updates immediately. **Test on Pixoo · 5s** uses unsaved colors. **Reset colors** restores the selected design. Each palette is shared by the same design in Playback animation and rotation slots. Microphone presets use firmware colors.
 
 ![Playback animation previews](pixoo-motion.png)
 

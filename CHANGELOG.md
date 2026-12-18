@@ -1,3 +1,11 @@
+# 1.7.0
+
+- Customize three colors per animation with live previews and a reset button.
+- Limit microphone effects to 12 and map repeated selections on upgrade.
+- Add K.I.T.T. with mirrored voice bars and fixed panel lights.
+- Play any of seven local animations in a rotation slot without a media player.
+- Correct the duplicate black palette entry in animation frames.
+
 # 1.6.0
 
 - Schedule Sound level daily, including overnight, or run a one-time timer.

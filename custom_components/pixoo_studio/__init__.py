@@ -1,6 +1,6 @@
 """Admin dashboard and background rotation for the Bluetooth Pixoo."""
 
-import asyncio, logging, time, re
+import asyncio, logging, time, re, math
 from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -23,6 +23,7 @@ from .display import (
     condition,
     city_code,
     image_countdown,
+    shift_frame,
 )
 
 DOMAIN = "pixoo_studio"
@@ -83,7 +84,70 @@ def number(v, lo, hi):
     return type(v) == int and lo <= v <= hi
 
 
+def validate_notice(rule):
+    require(isinstance(rule, dict), "Invalid notification")
+    require(re.fullmatch(r"[a-z0-9_]+[.][a-z0-9_]+", rule.get("source", "")),
+            "Select a notification source from the results")
+    require(rule.get("style", "Fixed") in ("Fixed", "Scroll", "Default"), "Check display style")
+    require(rule.get("trigger") in ("Increase", "Decrease", "Change", "On", "Equals"),
+            "Choose a notification trigger")
+    require(rule["trigger"] != "Equals" or rule.get("match", "").strip(), "Enter a target state")
+    require(number(rule.get("duration"), 1, 600), "Notification duration must be 1–600 seconds")
+    require(re.fullmatch("[0-9a-fA-F]{960}", rule.get("image", "")), "Choose or draw an icon")
+    for key in ("textColor", "iconColor"):
+        require(re.fullmatch("#[0-9a-fA-F]{6}", rule.get(key, "")), "Check notification colors")
+    for key in ("start", "end"):
+        require(re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", rule.get(key, "")),
+                "Choose quiet hours")
+    for key in ("enabled", "priority", "counter", "quiet", "tint"):
+        require(isinstance(rule.get(key), bool), "Check notification options")
+
+
+def matches(rule, old, new):
+    if old == new or any(v in (None, "", "unknown", "unavailable") for v in (old, new)):
+        return False
+    trigger = rule["trigger"]
+    if trigger == "Change":
+        return True
+    if trigger == "On":
+        return new == "on"
+    if trigger == "Equals":
+        return new == rule["match"].strip()
+    try:
+        a, b = float(old), float(new)
+    except ValueError:
+        return False
+    return math.isfinite(a) and math.isfinite(b) and (b > a if trigger == "Increase" else b < a)
+
+
+def muted(rule, local_time):
+    start, end = rule["start"], rule["end"]
+    return rule["quiet"] and (start <= local_time < end if start <= end else
+                              local_time >= start or local_time < end)
+
+
+def notice_frame(rule, state):
+    label = clean(rule.get("label", "")).upper()[:4]
+    if rule["counter"]:
+        try:
+            n = float(state)
+            if n.is_integer() and n >= 0:
+                label = str(int(n)) if n <= 9999 else "999+"
+            else:
+                label = fmt(n)[:4]
+        except (ValueError, TypeError):
+            label = "--"
+    icon = rule["image"]
+    if rule["tint"]:
+        icon = "".join(rule["iconColor"][1:] if pixel != "000000" else pixel
+                       for pixel in re.findall(".{6}", icon))
+    return image_countdown(icon, label, list(bytes.fromhex(rule["textColor"][1:])), right=True)
+
+
 def validate(hass, c):
+    require(isinstance(c.get("notifications", []), list), "Check notifications")
+    for rule in c.get("notifications", []):
+        validate_notice(rule)
     require(not c.get("weatherEntity") or re.fullmatch(r"weather\.[a-z0-9_]+",c["weatherEntity"]), "Select a weather entity")
     for entity in alerts(c):
         require(re.fullmatch(r"binary_sensor\.[a-z0-9_]+",entity), "Select a binary sensor")
@@ -212,14 +276,35 @@ class Studio:
 
         self.light = None
         self.failed_action = ""
+        self.pending = {}
         self.alarm = 0
         self.reconnect = False
         self.reset_timers()
 
     def reset_timers(self):
+        self.pending.clear()
         self.started = time.monotonic()
         self.off_at = None
         self.changed = False
+
+    def notice_time(self):
+        return datetime.now(ZoneInfo(self.h.config.time_zone)).strftime("%H:%M")
+
+    @callback
+    def notify_change(self, event):
+        if not self.c["active"] or self.c.get("sleeping"):
+            return
+        old, new = event.data.get("old_state"), event.data.get("new_state")
+        if not old or not new:
+            return
+        for index, rule in enumerate(self.c.get("notifications", [])):
+            if not rule["enabled"] or rule["source"] != event.data["entity_id"]:
+                continue
+            if matches(rule, old.state, new.state) and not muted(rule, self.notice_time()):
+                # Keep only the latest occurrence per rule, never the message body.
+                self.pending[index] = (rule, time.monotonic())
+                if rule["priority"]:
+                    self.wake.set()
 
     async def power_off(self, c):
         async with self.lock:
@@ -427,6 +512,23 @@ class Studio:
         if self.c is c:
             self.changed = changed
 
+    async def scroll_frame(self, packet, until):
+        """Keep all colors and allow notifications and timers to interrupt."""
+        start = time.monotonic()
+        while not self.wake.is_set():
+            now = time.monotonic()
+            if now >= until:
+                return
+            offset = max(0, int((now - start) * 5) - 2) % 18
+            await self.send("raw", raw=shift_frame(packet() if callable(packet) else packet, offset))
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                return
+            try:
+                await self.wait(min(0.2, remaining))
+            except TimeoutError:
+                pass
+
     async def step(self, c):
         if self.off_at is not None and time.monotonic() >= self.off_at:
             return await self.power_off(c)
@@ -444,6 +546,23 @@ class Studio:
             await self.send("raw", raw=frame(["ALRT", code], True))
             self.status = "Alert · " + code
             return 8
+        while self.pending:
+            key = next((k for k, (r, _) in self.pending.items() if k == -1 or r["priority"]),
+                       next(iter(self.pending)))
+            rule, received = self.pending.pop(key)
+            if key != -1 and (muted(rule, self.notice_time()) or time.monotonic() - received > 600):
+                continue
+            entity = self.h.states.get(rule["source"])
+            if not entity or entity.state in ("unknown", "unavailable"):
+                continue
+            self.status = "Test notification" if key == -1 else f"Notification {key+1}"
+            packet = notice_frame(rule, entity.state)
+            style = rule.get("style", "Fixed")
+            if (c["style"] if style == "Default" else style) == "Scroll":
+                await self.scroll_frame(packet, time.monotonic() + rule["duration"])
+                return 0.01
+            await self.send("raw", raw=packet)
+            return rule["duration"]
         slots = c["slots"]
         if self.cursor % len(slots) == 0:
             self.error = ""
@@ -495,16 +614,22 @@ class Studio:
                         self.error=f"Slot {idx+1} · Weather unavailable"
                 interval = 1 if seconds else 60
                 until = time.monotonic() + duration
-                while not self.wake.is_set():
+                separate = s.get("colorMode") == "Separate"
+                colors = [s.get(key, s["color"]) if separate else s["color"]
+                          for key in ("hourColor", "minuteColor", "secondColor")]
+
+                def picture():
                     dt = datetime.now(zone)
-                    if extra=="Days":
-                        corner=max(0,(datetime.strptime(s["target"],"%Y-%m-%d").date()-dt.date()).days)
-                    separate = s.get("colorMode") == "Separate"
-                    colors = [s.get(key, s["color"]) if separate else s["color"]
-                              for key in ("hourColor", "minuteColor", "secondColor")]
-                    await self.send("raw", raw=clock_picture(
-                        dt, title, colors[0], layout, seconds, corner, colors[1], colors[2]
-                    ))
+                    tile = corner
+                    if extra == "Days":
+                        tile = max(0, (datetime.strptime(s["target"], "%Y-%m-%d").date() - dt.date()).days)
+                    return clock_picture(dt, title, colors[0], layout, seconds, tile, colors[1], colors[2])
+
+                if style == "Scroll":
+                    await self.scroll_frame(picture, until)
+                    return 0.01
+                while not self.wake.is_set():
+                    await self.send("raw", raw=picture())
                     # Synchronize to wall time, skipping missed ticks if Bluetooth is slow.
                     remaining = until - time.monotonic()
                     tick = interval - time.time() % interval
@@ -530,6 +655,11 @@ class Studio:
                 until = time.monotonic() + duration
                 for n, (packet, description) in enumerate(items):
                     self.status = f"Slot {idx+1} · {description}"
+                    if style == "Scroll":
+                        await self.scroll_frame(packet, until - duration * (len(items) - n - 1) / len(items))
+                        if self.wake.is_set():
+                            return 0.01
+                        continue
                     await self.send("raw", raw=packet)
                     left = until - time.monotonic()
                     if n == len(items) - 1:
@@ -549,11 +679,11 @@ class Studio:
                 shade = s.get("countdownColor")
                 rgb = list(bytes.fromhex(shade[1:])) if shade else None
                 until = time.monotonic() + duration
-                if s.get("image"):
-                    style = "Fixed"
                 last = None
                 while not self.wake.is_set():
                     rows, text = countdown(s, self.h.config.time_zone, time.time())
+                    if not clean(s.get("name", "")):
+                        text = (clean(s.get("tag", "")) + text).lstrip(" -")
                     mark = rows if style == "Fixed" else text
                     if mark != last:
                         if style == "Fixed":
@@ -616,6 +746,15 @@ async def manage(hass, connection, msg):
     try:
         if op == "devices":
             result = devices(hass)
+        elif op == "test_notice":
+            require(studio.c["active"] and not studio.c.get("sleeping"),
+                    "Use Save & resume before testing")
+            validate_notice(payload)
+            state = hass.states.get(payload["source"])
+            require(state and state.state not in ("unknown", "unavailable"), "Source unavailable")
+            studio.pending[-1] = (payload, time.monotonic())
+            studio.wake.set()
+            result = True
         elif op == "ip":
             require(studio.c.get("external") is True, "Enable external lookups and save first")
             ip = await get(hass, "https://get.geojs.io/v1/ip/geo.json", {})
@@ -700,7 +839,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.0.6"
+MODULE = "/pixoo-studio-ui/card.js?v=1.1.0"
 
 
 async def async_setup(hass, config):
@@ -744,9 +883,18 @@ async def async_setup_entry(hass, entry):
         if studio.unwatch:
             studio.unwatch()
             studio.unwatch = None
-        ids = list(alerts(studio.c))
-        if ids and studio.c["alerts"]:
-            studio.unwatch = async_track_state_change_event(hass, ids, alert)
+        ids = set(alerts(studio.c)) if studio.c["alerts"] else set()
+        sources = {r["source"] for r in studio.c.get("notifications", []) if r["enabled"]}
+
+        @callback
+        def changed(event):
+            if event.data["entity_id"] in ids:
+                alert(event)
+            if event.data["entity_id"] in sources:
+                studio.notify_change(event)
+
+        if ids or sources:
+            studio.unwatch = async_track_state_change_event(hass, list(ids | sources), changed)
 
     studio.watch = watch
     watch()

@@ -64,6 +64,9 @@ FONT = dict(
 )
 
 
+FONT["+"] = "02720"
+
+
 def glyphs(s):
     s = clean(s).upper()
     if s.count(".") == 1 and s.replace(".", "").lstrip("-").isdigit():
@@ -647,7 +650,7 @@ def city_code(city):
     ).upper()[:3]
 
 
-def image_countdown(bitmap, label, value_rgb=None):
+def image_countdown(bitmap, label, value_rgb=None, *, right=False):
     # 16-colour Pixoo single image. 160 pixels are stored as RGB hex.
     raw = bytes.fromhex(bitmap)
     colors = [tuple(raw[i : i + 3]) for i in range(0, len(raw), 3)]
@@ -675,7 +678,7 @@ def image_countdown(bitmap, label, value_rgb=None):
     grid = [[0] * 16 for _ in range(16)]
     for i, c in enumerate(colors):
         grid[i // 16][i % 16] = lookup[c]
-    draw(grid, 0, 11, label, 1)
+    draw(grid, 17 - 4 * len(label) if right else 0, 11, label, 1)
     return (
         [68, 0, 10, 10, 4, 170, 183, 0, 0, 0, 0, 16]
         + [v for rgb in palette for v in rgb]
@@ -717,3 +720,20 @@ def weather(resp, today, s, place):
             )
         )
     return out
+
+def shift_frame(packet, offset):
+    """Scroll each packed row left with a two-column gap between repeats."""
+    offset %= 18
+    if not offset:
+        return packet
+    size = packet[11]
+    bits = size.bit_length() - 1
+    stride = bits * 2
+    start = 12 + size * 3
+    result = packet[:start]
+    mask = (1 << (16 * bits)) - 1
+    for pos in range(start, len(packet), stride):
+        row = int.from_bytes(bytes(packet[pos:pos + stride]), "little")
+        shifted = (row >> (offset * bits)) | (row << ((18 - offset) * bits))
+        result.extend((shifted & mask).to_bytes(stride, "little"))
+    return result

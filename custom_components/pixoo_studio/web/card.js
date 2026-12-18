@@ -320,7 +320,68 @@ class PixooStudio extends HTMLElement {
   connectedCallback() {
     this.init();
   }
+  stopMic(){
+    const mic=this.mic;
+    if(!mic)return;
+    this.mic=null;
+    clearInterval(mic.interval);
+    document.removeEventListener("visibilitychange",mic.hide);
+    window.removeEventListener("pagehide",mic.stop);
+    mic.stream?.getTracks().forEach(track=>track.stop());
+    mic.context?.close().catch(()=>{});
+    if(mic.sent)this.call("mic_stop").catch(()=>{});
+    if(this.$("micToggle"))this.$("micToggle").textContent="Start microphone";
+    if(this.$("micMeter"))this.$("micMeter").value=0;
+  }
+  async startMic(){
+    if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)
+      throw Error("Open Home Assistant over HTTPS in a browser with microphone access.");
+    const mic=this.mic={};
+    mic.stop=()=>this.stopMic();
+    mic.hide=()=>{if(document.hidden)this.stopMic()};
+    document.addEventListener("visibilitychange",mic.hide);
+    window.addEventListener("pagehide",mic.stop);
+    this.$("micToggle").textContent="Cancel";
+    try{
+      mic.context=new AudioContext();
+      await mic.context.resume();
+      if(this.mic!==mic)return;
+      const stream=await navigator.mediaDevices.getUserMedia({audio:{autoGainControl:false,noiseSuppression:false},video:false});
+      if(this.mic!==mic){stream.getTracks().forEach(t=>t.stop());return}
+      mic.stream=stream;
+      stream.getAudioTracks()[0].onended=()=>{if(this.mic===mic)this.stopMic()};
+      const analyser=mic.context.createAnalyser();
+      analyser.fftSize=4096;
+      mic.source=mic.context.createMediaStreamSource(stream);
+      mic.source.connect(analyser);
+      const samples=new Float32Array(analyser.fftSize);
+      this.$("micToggle").textContent="Stop microphone";
+      const sample=async()=>{
+        if(this.mic!==mic||mic.busy)return;
+        analyser.getFloatTimeDomainData(samples);
+        let energy=0;
+        for(const v of samples)energy+=v*v;
+        const db=10*Math.log10(energy/samples.length+1e-12);
+        const level=Math.round(Math.min(100,Math.max(0,(db+65)*2)));
+        if(this.$("micMeter"))this.$("micMeter").value=level;
+        mic.busy=mic.sent=true;
+        try{await this.call("mic_level",{level})}
+        catch(e){
+          if(this.mic===mic){
+            this.stopMic();
+            if(this.$("effectStatus"))this.$("effectStatus").textContent=e.message||"Microphone connection lost";
+          }
+        }finally{mic.busy=false}
+      };
+      mic.interval=setInterval(sample,100);
+      await sample();
+    }catch(error){
+      if(this.mic===mic)this.stopMic();
+      throw error;
+    }
+  }
   disconnectedCallback() {
+    this.stopMic();
     clearInterval(this.timer);
     this.timer = null;
   }
@@ -382,6 +443,10 @@ class PixooStudio extends HTMLElement {
     c.motion ??= 0;
     c.effectPhotos ??= {};
     const remote=c.engine==="Playback";
+    c.family ??= remote?"Studio":"Native";
+    c.liveMic ??= false;
+    const studio=c.family==="Studio";
+    if(!c.music||!studio||!c.liveMic)this.stopMic();
     c.effectCount = 12;
     c.visual %= 12;
     c.palettes ??= {};
@@ -389,11 +454,11 @@ class PixooStudio extends HTMLElement {
     const colorTools=id=>`<div class="bar wide">${palette(id).map((hex,j)=>
       `<label>${id===6?["Dim","Bars","Indicators"][j]:"Color "+(j+1)}<input type=color data-palette="${id}" data-swatch="${j}" value="${esc(hex)}" style="width:76px"></label>`).join("")}
       ${btn("resetColors","Reset colors",id)}</div>`;
-    const choices=remote?musicSamples.map((x,i)=>[i,x[0]]):
+    const choices=studio?musicSamples.map((x,i)=>[i,x[0]]):
       Array.from({length:c.effectCount},(_,i)=>[i,"Effect "+(i+1)]);
     const gallery=choices.map(([i,title])=>{
-      const preview=remote||c.effectPhotos[i]?`<canvas width="16" height="16" data-effect="${i}"></canvas>`:"";
-      return `<button data-action="pickEffect" data-index="${i}" aria-pressed="${i===(remote?c.motion:c.visual)}">${preview}${remote?(i+1)+" · ":""}${esc(title)}</button>`;
+      const preview=studio||c.effectPhotos[i]?`<canvas width="16" height="16" data-effect="${i}"></canvas>`:"";
+      return `<button data-action="pickEffect" data-index="${i}" aria-pressed="${i===(studio?c.motion:c.visual)}">${preview}${studio?(i+1)+" · ":""}${esc(title)}</button>`;
     }).join("");
     c.interval ??= "Slot";
     c.musicOnly ??= true;
@@ -654,26 +719,31 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
  ${remote?`<label class=wide>Add player<select data-player><option value="">Select a media player…</option>${playerOptions}</select></label>`:""}
  ${g("musicSeconds","Duration (seconds)",null,"number","min=1 max=86400")}
  ${g("interval","Show visualizer",[["Slot","Between slots"],["Cycle","Between full rotations"]])}
- ${g("engine","Visualizer mode",[["Playback","Playback animation"],["Mic","Pixoo microphone"]])}
+ ${g("engine","Start condition",[["Mic","In rotation"],["Playback","During playback"]])}
+ ${g("family","Effects",[["Native","Pixoo microphone · 12"],["Studio","Studio animations · 7"]])}
+ ${studio?g("liveMic","Use panel microphone",null,"checkbox"):""}
+ ${studio&&c.liveMic?`<div class="wide bar"><button id="micToggle" data-action="toggleMic">${this.mic?"Stop microphone":"Start microphone"}</button>
+ <meter id="micMeter" aria-label="Microphone level" min="0" max="100" value="0"></meter>
+ <small>Uses this phone or computer. Keep this panel visible over HTTPS. Only levels are sent to Home Assistant.</small></div>`:""}
  </div>
- ${remote?"":"<strong>Microphone effects</strong>"}
+ ${studio?(c.liveMic?"":"<small>Animated independently of sound</small>"):"<small>Reacts to sound near the Pixoo</small>"}
  ${gallery?`<div class=effects>${gallery}</div>`:""}
- ${remote?colorTools(c.motion):""}
+ ${studio?colorTools(c.motion):""}
  <div class="bar effect-tools">${btn("testEffect","Test on Pixoo · 5s")}
- ${remote?"":`<label class=upload>Attach previews<input type=file multiple data-effect-photo accept="image/png,image/jpeg,image/webp"></label>
+ ${studio?"":`<label class=upload>Attach previews<input type=file multiple data-effect-photo accept="image/png,image/jpeg,image/webp"></label>
  ${btn("removePhoto","Remove preview")}`}
  <small id=effectStatus role=status></small></div>
  ${remote?` ${c.players.map((id,j)=>`<div class="bar entity"><span class=grow>${esc(playerName(id))} <small>${esc(id)}</small></span>${btn("removePlayer","Remove",j,"bad")}</div>`).join("")}
- <div class=bar style="margin-top:12px">${g("musicOnly","Music only",null,"checkbox")}<small>Playback triggers motion · No audio analysis</small></div>`:"<small>Uses room sound during rotation. No player required.</small>"}`:""}</section>
+ <div class=bar style="margin-top:12px">${g("musicOnly","Music only",null,"checkbox")}</div>`:""}`:""}</section>
  <section><div class=bar><h3 class=grow>Notifications · ${c.notifications.length}</h3>
  ${btn("addNotice","+ Add notification","","good")}</div>
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.8.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.9.0 · Changes apply after saving.</small></footer></main>`;
     const paintEffects=()=>{
     for(const canvas of r.querySelectorAll("canvas[data-effect],canvas[data-motion]")){
-      const local=remote||canvas.dataset.motion!==undefined;
+      const local=studio||canvas.dataset.motion!==undefined;
       const id=+(canvas.dataset.motion??canvas.dataset.effect), ctx=canvas.getContext("2d");
       const colors=local?["000000",...palette(id).map(hex=>hex.slice(1))]:null;
       for(let j=0;j<256;j++){
@@ -834,7 +904,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         o.code = t.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
         t.value = o.code;
       }
-      if (["motion","schedule","continuous","animate","engine","music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
+      if (["family","liveMic","motion","schedule","continuous","animate","engine","music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
       this.dirty();
     };
     this.handlefocusin = (e) => {
@@ -901,7 +971,14 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       l = c.slots;
     try {
       if(a==="resetColors")delete c.palettes[i];
-      if(a==="pickEffect")c[c.engine==="Playback"?"motion":"visual"]=i;
+      if(a==="toggleMic"){
+        const status=this.$("effectStatus");
+        status.textContent="";
+        if(this.mic)this.stopMic();
+        else try{await this.startMic()}catch(e){status.textContent=e.message||"Microphone unavailable"}
+        return;
+      }
+      if(a==="pickEffect")c[c.family==="Studio"?"motion":"visual"]=i;
       if(a==="removePhoto")delete c.effectPhotos[c.visual];
       if(a==="testMotion"){
         await this.call("test_effect",{engine:"Playback",motion:l[i].motion,palettes:c.palettes});
@@ -910,8 +987,8 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         return;
       }
       if(a==="testEffect"){
-        const {engine,visual,motion}=c;
-        await this.call("test_effect",{engine,visual,motion,effectCount:c.effectCount,palettes:c.palettes});
+        const {engine,visual,motion,family,liveMic}=c;
+        await this.call("test_effect",{engine,visual,motion,family,liveMic,effectCount:c.effectCount,palettes:c.palettes});
         const feedback=this.$("effectStatus");
         if(feedback)feedback.textContent="Test queued";
         return;

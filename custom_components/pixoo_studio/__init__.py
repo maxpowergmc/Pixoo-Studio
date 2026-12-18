@@ -119,7 +119,7 @@ def validate(hass, c):
             "Use 0–100 for fixed brightness, 0–1440 minutes and 1–100 for the target")
     for s in c["slots"]:
         if s["kind"] == "Power off":
-            require(number(s.get("offMinutes"), 0, 1440), "Power off requires 0–1440 minutes")
+            require(number(s.get("offMinutes"), 0, 1440), "Display off requires 0–1440 minutes")
             continue
         require(
             s["kind"] in ["Clock", "World clock", "Entities", "Countdown", "Weather"]
@@ -205,7 +205,9 @@ class Studio:
         self.cursor = 0
 
         self.light = None
+        self.failed_action = ""
         self.alarm = 0
+        self.reconnect = False
         self.reset_timers()
 
     def reset_timers(self):
@@ -335,9 +337,33 @@ class Studio:
         return (rows, " / ".join(words)) if words else None
 
     async def send(self, mode, **kw):
-        await self.h.services.async_call(
-            "divoom", mode, {"device": target(self.h, self.c), **kw}, blocking=True
-        )
+        device = target(self.h, self.c)
+        try:
+            await self.h.services.async_call(
+                "divoom", mode, {"device": device, **kw}, blocking=True
+            )
+        except Exception:
+            self.failed_action = mode
+            self.reconnect = True
+            raise
+
+    async def restore_connection(self, c):
+        """Run in the rotation worker so frames cannot overlap reconnection."""
+        self.status = "Reconnecting to Pixoo"
+        try:
+            await self.send("disconnect")
+        except Exception:
+            # A device that was physically switched off may already be gone.
+            LOG.debug("No previous Divoom connection to close")
+        for mode in ("connect", "on"):
+            if self.c is not c:
+                return
+            await self.send(mode)
+        if self.c is c:
+            self.reconnect = False
+            self.failed_action = ""
+            self.light = None
+            self.error = ""
 
     async def run(self):
         while True:
@@ -348,6 +374,10 @@ class Studio:
                     self.status = "Display off"
                     delay = 3600
                 elif self.c["active"]:
+                    if self.reconnect:
+                        await self.restore_connection(self.c)
+                        if self.wake.is_set():
+                            continue
                     delay = await self.step(self.c)
                 else:
                     self.status = "Paused"
@@ -364,7 +394,9 @@ class Studio:
                     if isinstance(exc, ValueError)
                     else type(exc).__name__ + " · Check Divoom or weather connectivity"
                 )
-                self.status = "Retrying"
+                self.status = "Bluetooth retry in 10s" if self.reconnect else "Retrying"
+                if self.reconnect and self.failed_action:
+                    self.error = f"divoom.{self.failed_action} · {type(exc).__name__}"
                 LOG.debug("Pixoo cycle failed (%s)", type(exc).__name__)
                 try:
                     await asyncio.wait_for(self.wake.wait(), 10)
@@ -596,24 +628,31 @@ async def manage(hass, connection, msg):
                 for x in data.get("results", [])
                 if x.get("timezone")
             ]
-        elif op in ("save", "resume"):
+        elif op in ("save", "resume", "reconnect"):
             async with studio.lock:
                 require(
                     payload["rev"] == studio.c["rev"],
                     "Changed in another tab. Reload before saving.",
                 )
-                payload["sleeping"] = bool(studio.c.get("sleeping")) and op != "resume"
-                if op == "resume":
+                if op == "reconnect":
+                    payload = dict(studio.c)
+                payload["sleeping"] = bool(studio.c.get("sleeping")) and op == "save"
+                if op != "save":
                     payload["active"] = True
                 if payload.get("active"):
                     target(hass, payload)
                 await hass.async_add_executor_job(validate, hass, payload)
-                if op == "resume":
-                    await hass.services.async_call("divoom", "on", {"device": target(hass, payload)}, blocking=True)
+                if op != "save" and payload["mode"] == "Rotation":
+                    first = next((slot for slot in payload["slots"] if slot["enabled"]), None)
+                    require(not first or first["kind"] != "Power off" or first["offMinutes"] > 0,
+                            "Move or disable the first immediate Display off slot, then use Save & resume.")
                 payload["rev"] += 1
                 await studio.store.async_save(payload)
                 studio.cache.clear()
                 studio.ip_cache = None
+                studio.reconnect = op != "save" or (studio.reconnect and payload.get("displayId") == studio.c.get("displayId"))
+                if studio.reconnect:
+                    studio.status = "Reconnecting to Pixoo"
                 studio.c = payload
                 studio.light = None
                 studio.watch()
@@ -624,7 +663,7 @@ async def manage(hass, connection, msg):
         elif op == "load":
             result = studio.c
         elif op == "status":
-            status = studio.status
+            status = "Display off · Press Reconnect to resume" if studio.c.get("sleeping") else studio.status
             if studio.off_at is not None and not studio.c.get("sleeping"):
                 status += f" · Off in {max(0, int(studio.off_at - time.monotonic()))}s"
             result = {"status": status, "error": studio.error}
@@ -648,7 +687,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.0.3"
+MODULE = "/pixoo-studio-ui/card.js?v=1.0.4"
 
 
 async def async_setup(hass, config):

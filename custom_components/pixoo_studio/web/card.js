@@ -188,7 +188,7 @@ const clock = () => ({
   tag: "",
   style: "Default",
 });
-const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", "Power off"];
+const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", ["Power off","Display off"]];
 const css = `
 .pixel-editor{background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:16px;width:min(680px,96vw);padding:16px;max-height:92dvh;overflow:auto}
 .pixel-editor::backdrop{background:#010710bc}
@@ -438,9 +438,9 @@ class PixooStudio extends HTMLElement {
           f("bLabel", "Second label", null, "text", "maxlength=15");
       if (["Entities", "Countdown"].includes(s.kind) && !s.image)
         body += f("style", "Display style", ["Default", "Fixed", "Scroll"]);
-      return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${s.kind === "Power off" ? f("offMinutes", "Power off after (minutes)", null, "number", "min=0 max=1440") + '<small class="wide">Rotation only. Use 0 to switch off here, after a display slot. A delay starts on the first visit and keeps running across loops. Save & power on restarts rotation.</small>' : f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
+      return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${s.kind === "Power off" ? f("offMinutes", "Display off after (minutes)", null, "number", "min=0 max=1440") + '<small class="wide">Screen only. The device stays powered. In Rotation, use 0 to blank the screen after a display slot. A delay starts on the first visit and keeps running across loops. Save & resume restarts rotation.</small>' : f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
     };
-    r.innerHTML = `<style>${css}</style><main><header class="top"><div class=grow><h2>Pixoo Studio</h2><small id=state>16 × 16 · Bluetooth</small></div>${g("active", "Automatic", null, "checkbox")}<button id=save data-action=save class=good>Save</button><button data-action=resume>Save & power on</button><small id=msg></small></header>
+    r.innerHTML = `<style>${css}</style><main><header class="top"><div class=grow><h2>Pixoo Studio</h2><small id=state>16 × 16 · Bluetooth</small></div>${g("active", "Automatic", null, "checkbox")}<button id=save data-action=save class=good>Save</button><button data-action=resume>Save & resume</button><button data-action=reconnect title="Restart the saved rotation without saving edits">Reconnect</button><small id=msg></small></header>
  <section><div class=grid>${g("mode", "Display mode", ["Rotation", "Clock only", "Data only"])}${g("style", "Default style", ["Fixed", "Scroll"])}</div>${g("alerts", "Priority alerts", null, "checkbox")}
 <details id="sources" ${(!c.displayId||!this.devices[c.displayId]||r.querySelector("#sources[open]"))?"open":""}><summary>Device, weather &amp; priority sensors</summary><div class=grid>
 ${g("displayId","Divoom display",[["","Select a display"],...Object.entries(this.devices)])}
@@ -457,7 +457,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
 <small class="wide">Set fixed brightness to 0 for the day/night schedule. Set minutes to 0 to disable the timed change. Saving, powering on or restarting Home Assistant resets timers.</small>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.3 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.4 · Changes apply after saving.</small></footer></main>`;
     this.paintFaces=()=>{
       for(const canvas of r.querySelectorAll("canvas[data-face]")){
         const col=c.slots[+canvas.dataset.slot].color||"#35edda"
@@ -607,6 +607,24 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
     const c = this.c,
       l = c.slots;
     try {
+      if (a === "reconnect") {
+        if (this.saving) return;
+        this.saving = true;
+        const active = c.active;
+        try {
+          const saved = await this.call("reconnect", {rev:c.rev});
+          c.rev = saved.rev;
+          if (c.active === active) {
+            c.active = true;
+            this.shadowRoot.querySelector('[data-k="active"]').checked = true;
+          }
+          this.$("msg").textContent = "Restarting saved rotation. Pending edits are not saved.";
+          this.status();
+        } finally {
+          this.saving = false;
+        }
+        return;
+      }
       if (a === "save" || a === "resume") {
         if (this.saving) return;
         this.saving = true;

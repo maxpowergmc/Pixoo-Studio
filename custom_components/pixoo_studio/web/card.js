@@ -24,7 +24,14 @@ function codeFor(x) {
   );
 }
 // Work on a private copy until the user applies the artwork.
-function pixelDesigner(root, image, apply) {
+function countdownShade(slot, config) {
+  if (slot.countdownColor) return slot.countdownColor;
+  if (slot.image) return "#00d2ff";
+  const style = slot.style === "Default" ? config.style : slot.style;
+  return style === "Scroll" ? "#00e1ff" : "#00c8ff";
+}
+
+function pixelDesigner(root, image, countdownColor, apply) {
   const d = document.createElement("dialog");
   d.className = "pixel-editor";
   d.setAttribute("aria-label", "Pixel designer");
@@ -56,7 +63,7 @@ function pixelDesigner(root, image, apply) {
       ctx.fillRect(x*32+1,y*32+1,30,30);
       preview.fillRect(x,y,1,1);
     });
-    preview.fillStyle="#00d2ff";
+    preview.fillStyle=countdownColor;
     ["010011101110110","110000100010101","010011101110101","010010001000101","111011101110110"].forEach((row,y)=>{
       [...row].forEach((bit,x)=>{if(bit==="1")preview.fillRect(x,y+11,1,1)});
     });
@@ -298,7 +305,7 @@ class PixooStudio extends HTMLElement {
       opened = r.querySelector("details:not([data-gallery]):not(#sources)[open]") != null;
     const field = (i, k, t, options, type = "text", extra = "") => {
       let o = i < 0 ? c : c.slots[i],
-        val = o[k] ?? "",
+        val = k === "countdownColor" ? countdownShade(o, c) : o[k] ?? "",
         at = `data-i="${i}" data-k="${k}"`;
       if (type === "checkbox")
         return `<label><input ${at} type=checkbox ${val ? "checked" : ""}>${t}</label>`;
@@ -370,6 +377,7 @@ class PixooStudio extends HTMLElement {
             'maxlength="4"',
           );
       if (s.kind === "Countdown") {
+        body += f("countdownColor", "Countdown color", null, "color");
         body +=
           '<div class="wide"><label>Countdown image · optional<input type=file accept="image/png,image/jpeg,image/webp" data-upload="' +
           i +
@@ -457,7 +465,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
 <small class="wide">Set fixed brightness to 0 for the day/night schedule. Set minutes to 0 to disable the timed change. Saving, powering on or restarting Home Assistant resets timers.</small>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.4 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.5 · Changes apply after saving.</small></footer></main>`;
     this.paintFaces=()=>{
       for(const canvas of r.querySelectorAll("canvas[data-face]")){
         const col=c.slots[+canvas.dataset.slot].color||"#35edda"
@@ -521,6 +529,10 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
             ? Number(t.value)
             : t.value;
       if(k==="color")this.paintFaces();
+      if(k==="style") {
+        for(const input of r.querySelectorAll('[data-k="countdownColor"]'))
+          input.value=countdownShade(c.slots[+input.dataset.i],c);
+      }
       if (k === "kind")
         c.slots[i] = {
           ...clock(),
@@ -649,7 +661,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       if (a === "useCode") l[i].tag = codeFor(c.cities.find(x=>x.id===l[i].place));
       if (a === "designImage") {
         const slot = l[i];
-        return pixelDesigner(this.shadowRoot, slot.image, hex => {
+        return pixelDesigner(this.shadowRoot, slot.image, slot.countdownColor || "#00d2ff", hex => {
           slot.image = hex;
           this.render();
           this.dirty();

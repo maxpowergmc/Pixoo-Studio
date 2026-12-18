@@ -2,7 +2,7 @@
 
 import asyncio, logging, time, re, math
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from homeassistant.components import frontend, websocket_api as ws
 from homeassistant.components.http import StaticPathConfig
@@ -200,6 +200,56 @@ def validate_effect(c):
     require(number(c.get("visual", 2), 0, count - 1), "Choose an effect from the gallery")
 
 
+def validate_sound_schedule(slot):
+    mode = slot.get("schedule", "Always")
+    require(mode in ("Always", "Daily", "Timer"), "Choose a sound schedule")
+    if mode == "Always":
+        return
+    require(isinstance(slot.get("continuous", False), bool), "Check continuous mode")
+    minutes = slot.get("limitMinutes", 0)
+    require(number(minutes, 1 if mode == "Timer" else 0, 1440),
+            "Set a timer from 1 to 1440 minutes, or 0 for a daily end time")
+    if mode == "Timer":
+        require(number(slot.get("timerUntil", 0), 0, 9999999999), "Check the timer deadline")
+        return
+    start, stop = slot.get("soundStart", ""), slot.get("soundEnd", "")
+    pattern = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]"
+    require(re.fullmatch(pattern, start), "Choose a daily start time")
+    require(stop or minutes, "Set an end time or a minute limit")
+    if stop:
+        require(re.fullmatch(pattern, stop) and start != stop, "Choose a different end time")
+
+
+def sound_window(slot, now):
+    """Return active end and next start as absolute timestamps in the HA zone."""
+    if slot["schedule"] == "Timer":
+        until = slot.get("timerUntil", 0)
+        return (until if until > now.timestamp() else None), None
+
+    def local(day, clock):
+        hour, minute = map(int, clock.split(":"))
+        return datetime(day.year, day.month, day.day, hour, minute, tzinfo=now.tzinfo)
+
+    start, stop = slot["soundStart"], slot.get("soundEnd", "")
+    today = now.date()
+    stamp = now.timestamp()
+    end = upcoming = None
+    for offset in (-1, 0, 1):
+        day = today + timedelta(days=offset)
+        begin = local(day, start).timestamp()
+        if begin > stamp:
+            upcoming = begin
+            break
+        limits = []
+        if stop:
+            limits.append(local(day + timedelta(days=int(stop < start)), stop).timestamp())
+        if slot.get("limitMinutes"):
+            limits.append(begin + slot["limitMinutes"] * 60)
+        if min(limits) > stamp:
+            end = min(limits)
+    return end, upcoming
+
+
 def validate(hass, c):
     validate_effect(c)
     thumbs = c.get("effectPhotos", {})
@@ -282,6 +332,7 @@ def validate(hass, c):
             if s["kind"] == "World clock":
                 require(s["place"] in cities, "Choose a city for the world clock")
         if s["kind"] == "Sound level":
+            validate_sound_schedule(s)
             require(isinstance(s.get("animate"), bool), "Check sound animation")
             if s["animate"]:
                 require(number(s.get("effect"), 0, c.get("effectCount", 12)-1), "Choose a sound effect")
@@ -360,6 +411,8 @@ class Studio:
         self.reset_timers()
 
     def reset_timers(self):
+        self.sound_due = None
+        self.sound_seen = {}
         self.pending.clear()
         self.recent = {}
         self.last_notice = None
@@ -411,6 +464,11 @@ class Studio:
             now = time.monotonic()
             deadline = end
             if c["active"] and not c.get("sleeping"):
+                if self.sound_due is not None and not self.protected:
+                    if now >= self.sound_due:
+                        self.wake.set()
+                        return
+                    deadline = min(deadline, self.sound_due)
                 if self.off_at is not None:
                     if now >= self.off_at:
                         self.wake.set()
@@ -615,8 +673,31 @@ class Studio:
             except TimeoutError:
                 pass
 
-    async def show_sound(self, c, slot):
+    def sound_schedule(self, c):
+        self.sound_due = None
+        active = {}
+        if c["mode"] == "Clock only":
+            return active
+        for index, slot in enumerate(c["slots"]):
+            if (not slot["enabled"] or slot["kind"] != "Sound level"
+                    or slot.get("schedule", "Always") == "Always"):
+                continue
+            now = datetime.now(ZoneInfo(self.h.config.time_zone))
+            end, upcoming = sound_window(slot, now)
+            if upcoming is not None:
+                due = time.monotonic() + upcoming - now.timestamp()
+                self.sound_due = min(self.sound_due or due, due)
+            if end is not None:
+                active[index] = end
+        return active
+
+    async def show_sound(self, c, slot, until=None):
         duration = slot["duration"]
+        if until is not None:
+            remaining = until - time.time()
+            if remaining <= 0:
+                return .01
+            duration = remaining if slot.get("continuous") else min(duration, remaining)
         # Keep the original display target even if settings change mid-slot.
         device = target(self.h, c)
         end = time.monotonic() + duration
@@ -729,6 +810,16 @@ class Studio:
             self.protected = True
             return await self.visualize(test)
         slots = c["slots"]
+        windows = self.sound_schedule(c)
+        for index, until in windows.items():
+            slot = slots[index]
+            continuous = slot.get("continuous", False)
+            if continuous or self.sound_seen.get(index) != until:
+                self.sound_seen[index] = until
+                if not continuous:
+                    self.cursor = index + 1
+                self.status = f"Slot {index+1} · Sound level"
+                return await self.show_sound(c, slot, until)
         rules = c.get("notifications", []) if c["mode"] == "Rotation" else []
         size = len(slots) + len(rules)
         music = not self.music_failed and playing(self.h, c)
@@ -774,6 +865,8 @@ class Studio:
                 or (isclock and c["mode"] == "Data only")
             ):
                 continue
+            if kind == "Sound level" and s.get("schedule", "Always") != "Always" and idx not in windows:
+                continue
             if kind == "Transfer speed":
                 value = rate(self.h.states.get(s["a"]), s)
                 if value is None:
@@ -784,7 +877,7 @@ class Studio:
             duration = s["duration"]
             self.status = f"Slot {idx+1} · {kind}"
             if kind == "Sound level":
-                return await self.show_sound(c, s)
+                return await self.show_sound(c, s, windows.get(idx))
             if kind == "Transfer speed":
                 return await self.show_rate(s, style, value)
             if isclock:
@@ -1024,6 +1117,13 @@ async def manage(hass, connection, msg):
                     first = next((slot for slot in payload["slots"] if slot["enabled"]), None)
                     require(not first or first["kind"] != "Power off" or first["offMinutes"] > 0,
                             "Move or disable the first immediate Display off slot, then use Save & resume.")
+                for slot in payload["slots"]:
+                    if slot["kind"] != "Sound level" or slot.get("schedule") != "Timer":
+                        continue
+                    if slot["enabled"] and not slot.get("timerUntil"):
+                        require(payload["active"] and not payload["sleeping"] and payload["mode"] != "Clock only",
+                                "Use Save & resume in Rotation or Data only mode")
+                        slot["timerUntil"] = int(time.time()) + slot["limitMinutes"] * 60
                 payload["rev"] += 1
                 await studio.store.async_save(payload)
                 studio.cache.clear()
@@ -1065,7 +1165,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.5.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.6.0"
 
 
 async def async_setup(hass, config):

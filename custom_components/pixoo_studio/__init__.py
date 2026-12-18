@@ -130,7 +130,10 @@ def validate(hass, c):
         if s["kind"] in ("Clock", "World clock"):
             require(s.get("layout", "Single row") in ("Single row", "Stacked"), "Check clock layout")
             require(isinstance(s.get("seconds", False), bool), "Check seconds setting")
-            require(re.fullmatch(r"#[a-fA-F0-9]{6}", s["color"]), "Check clock color")
+            require(s.get("colorMode", "Single") in ("Single", "Separate"), "Check clock color mode")
+            for key in ("color", "hourColor", "minuteColor", "secondColor"):
+                shade = s.get(key, s["color"])
+                require(isinstance(shade, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", shade), "Check clock color")
             if s.get("faceVersion")==1 or (s.get("seconds") and s.get("layout","Single row")=="Single row"):
                 extra=s.get("corner","None")
                 require(extra in ("None","Weather","Days"),"Choose a lower-left tile")
@@ -496,7 +499,12 @@ class Studio:
                     dt = datetime.now(zone)
                     if extra=="Days":
                         corner=max(0,(datetime.strptime(s["target"],"%Y-%m-%d").date()-dt.date()).days)
-                    await self.send("raw", raw=clock_picture(dt, title, s["color"], layout, seconds, corner))
+                    separate = s.get("colorMode") == "Separate"
+                    colors = [s.get(key, s["color"]) if separate else s["color"]
+                              for key in ("hourColor", "minuteColor", "secondColor")]
+                    await self.send("raw", raw=clock_picture(
+                        dt, title, colors[0], layout, seconds, corner, colors[1], colors[2]
+                    ))
                     # Synchronize to wall time, skipping missed ticks if Bluetooth is slow.
                     remaining = until - time.monotonic()
                     tick = interval - time.time() % interval
@@ -692,7 +700,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.0.5"
+MODULE = "/pixoo-studio-ui/card.js?v=1.0.6"
 
 
 async def async_setup(hass, config):

@@ -204,10 +204,13 @@ MINI = {
     'Night': '0033000 0330000 0330004 0330000 0333003 0033333 0003330',
 }
 
-def clock_picture(dt, tag, color, layout="Single row", seconds=False, corner=None):
+def clock_picture(dt, tag, color, layout="Single row", seconds=False, corner=None, minute_color=None, second_color=None):
     """Fixed one-pixel strokes. Keep the two lower tiles independent."""
     rgb = list(bytes.fromhex(color[1:]))
     g = [[0] * 16 for _ in range(16)]
+    minutes = list(bytes.fromhex((minute_color or color)[1:]))
+    seconds_rgb = list(bytes.fromhex((second_color or color)[1:]))
+    # Weather uses indices 3–5. Keep minutes and the short label independent.
     hh, mm, ss = dt.strftime("%H %M %S").split()
     tile = corner is not None
     title = "" if tile else clean(tag).upper()[:4]
@@ -246,13 +249,13 @@ def clock_picture(dt, tag, color, layout="Single row", seconds=False, corner=Non
                 f=FONT.get(char,FONT['?'])
                 for y,v in enumerate(f[0:3]+f[4]):
                     for b in range(3):
-                        if int(v)&(4>>b):g[y][x+4*j+b]=2
-        else:draw(g,x,0,title,2)
+                        if int(v)&(4>>b):g[y][x+4*j+b]=7
+        else:draw(g,x,0,title,7)
     if layout=='Stacked':
         y1,y2,h=(5,11,5) if title else (0,9,7)
         x,width=(0,3) if seconds or tile else (2,5)
         pair(hh,x,y1,h,width=width)
-        pair(mm,x,y2,h,width=width)
+        pair(mm,x,y2,h,6,width=width)
         if seconds:small_seconds(10 if tile else 8 if title else 5)
     else:
         if seconds or tile:
@@ -261,10 +264,12 @@ def clock_picture(dt, tag, color, layout="Single row", seconds=False, corner=Non
         else:
             y,h=(7,7) if title else (4,7)
         pair(hh,0,y,h)
-        pair(mm,9,y,h)
-        for offset in (1,h-2):g[y+offset][7]=3
+        pair(mm,9,y,h,6)
+        for offset in (1,h-2):g[y+offset][7]=1
     dim=[round(n*.72) for n in rgb]
-    if not tile:return pixels(g,[rgb,dim,[255]*3])
+    if not tile and not title:
+        compact = [[3 if v == 6 else v for v in line] for line in g]
+        return pixels(compact, [rgb, seconds_rgb, minutes])
     if layout == "Stacked":
         left, top = 9, (0 if seconds else 4)
     else:
@@ -278,9 +283,9 @@ def clock_picture(dt, tag, color, layout="Single row", seconds=False, corner=Non
     elif corner in MINI:
         for y,line in enumerate(MINI[corner].split()):
             for x,v in enumerate(line):g[top+y][left+x]=int(v)
-    else:
+    elif tile:
         draw(g,left+2,top+1,'?',3)
-    palette=[0,0,0]+rgb+dim+[194,231,255,255,172,26,35,135,255,253,66,79,106,237,91]
+    palette=[0,0,0]+rgb+seconds_rgb+[194,231,255,255,172,26,35,135,255]+minutes+dim
     packed=sum(v<<(3*i) for i,v in enumerate(v for line in g for v in line))
     return [68,0,10,10,4,170,127,0,0,0,0,8]+palette+list(packed.to_bytes(96,'little'))
 

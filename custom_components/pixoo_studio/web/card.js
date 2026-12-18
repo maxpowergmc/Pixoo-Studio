@@ -49,10 +49,10 @@ function noticeBitmap(name) {
   const palette={R:"ea4335",Y:"fbbc04",B:"4285f4",G:"34a853",W:"ffffff"};
   return Array.from({length:160},(_,i)=>palette[noticeIcons[name][i>>4]?.[i%16]]||"000000").join("");
 }
-function newNotice(mail) {
-  const icon=mail?"Gmail":"Bell";
-  return {enabled:true,style:"Fixed",source:"",trigger:mail?"Increase":"On",match:"",duration:8,
-    priority:true,quiet:false,start:"22:00",end:"07:00",counter:mail,label:"",
+function newNotice() {
+  const icon="Bell";
+  return {enabled:true,style:"Fixed",source:"",trigger:"On",match:"",duration:8,
+    priority:true,quiet:false,start:"22:00",end:"07:00",counter:false,label:"",
     icon,image:noticeBitmap(icon),tint:false,iconColor:"#40deff",textColor:"#ffffff"};
 }
 function noticeImage(n){
@@ -258,6 +258,19 @@ const css = `
 .faces{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px;margin:6px 0 12px}.faces button{display:grid;justify-items:center;gap:7px;align-content:start;font-size:12px;padding:8px 3px}.faces button[aria-pressed=true]{border:2px solid #23b99c;background:#1a897722}.faces canvas{width:80px;height:80px;max-width:100%;image-rendering:pixelated;background:#081217;border-radius:6px}.choose{grid-column:1/-1}.choose summary{font-size:14px}.choose details{margin:0;padding:10px}.choose .faces{grid-template-columns:repeat(6,1fr)}@media(max-width:850px){.choose .faces{grid-template-columns:repeat(3,1fr)}}@media(max-width:365px){.choose .faces{grid-template-columns:repeat(2,1fr)}}:host{display:block;color:var(--primary-text-color);font:15px/1.45 system-ui;--accent:#57e4c2;--line:var(--divider-color,#8885);--bg:var(--ha-card-background,var(--card-background-color,#fff))}
 *{box-sizing:border-box}main{max-width:1080px;padding:14px;margin:auto}header,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{background:#10252b;color:white;padding:16px;border-radius:18px}h2,h3,p{margin:0}h2{font-size:21px}h3{font-size:16px}small,.hint{color:var(--secondary-text-color);font-size:13px}header small{color:#b4d7d4}.grow{flex:1}section,details{border:1px solid var(--line);border-radius:16px;background:var(--bg);padding:16px;margin:12px 0}summary{cursor:pointer;font-weight:600}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:12px 0}label{display:block;font-size:13px;min-width:0}input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px;min-height:42px}input,select{display:block;width:100%;margin-top:5px;font-size:15px}input[type=checkbox]{display:inline;width:18px;min-height:0;height:18px;vertical-align:middle;accent-color:#008b76;margin:0 6px 0 0}button{cursor:pointer;font-weight:550;font-size:14px}button:hover{border-color:#008b76}button.good{color:#0a2520;background:var(--accent);border:0}.bad{color:#db5847}.slot{border-left:4px solid #21b89d}.slot.muted{border-left-color:#888}.slot .bar button{padding:7px 10px}.n{border-radius:9px;background:#133e43;color:#75efcf;padding:6px 10px}#msg{color:#ffcca3;width:100%;overflow-wrap:anywhere}#msg:empty{display:none}.results{max-height:230px;overflow:auto}.results button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}.entity{overflow-wrap:anywhere}a{color:inherit}.top{position:sticky;top:0;z-index:2}#save{font-weight:bold}footer{text-align:center;padding:15px}input[type=color]{padding:4px}button:disabled{opacity:.45} @media(max-width:540px){main{padding:6px}header,section,details{padding:12px}.bar{gap:5px}.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}.slot .bar button{font-size:13px}.top{position:static}}
 .grid>.entity{grid-column:1/-1;min-width:0}
+.notice{border-left:4px solid #21b89d;container-type:inline-size}
+.notice.muted{border-left-color:#888}
+.notice .entity{margin-top:12px}
+.notice .grid{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));align-items:end}
+.notice .options{display:flex;flex-wrap:wrap;gap:12px 24px;margin:16px 0}
+.notice .art{display:flex;align-items:center;gap:18px;border-top:1px solid var(--line);padding-top:16px}
+.art canvas{width:128px;height:128px;image-rendering:pixelated;background:black;border-radius:6px}
+.art .grow{min-width:0}
+.art .grid{margin:0 0 12px}
+.art .upload{position:relative;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:9px;min-height:42px;padding:9px;font-size:14px;font-weight:550;overflow:hidden}
+.upload input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.upload:is(:hover,:focus-within){border-color:#008b76}
+@container(max-width:540px){.notice .art{flex-direction:column;align-items:stretch}.art canvas{align-self:center}.notice .grid{grid-template-columns:1fr}.notice .bar{gap:6px}.notice .bar button,.art .upload{font-size:13px;padding:7px}}
 .entity .results{max-height:min(460px,55vh);max-height:min(460px,55dvh);overscroll-behavior:contain}
 .entity .results button{padding:10px 12px;line-height:1.35;font-size:15px}
 .entity .results button small{display:inline-block;max-width:100%;margin-top:3px;font-size:13px;font-weight:400;line-height:1.4;overflow-wrap:anywhere}
@@ -375,27 +388,29 @@ class PixooStudio extends HTMLElement {
       const i=-2-index, f=(...args)=>field(i,...args);
       return `<section class="notice ${n.enabled?"":"muted"}">
         <div class=bar><span class=n>${index+1}</span>${f("enabled","Enabled",null,"checkbox")}
-        <span class=grow></span>${btn("testNotice","Test on Pixoo",i)}${btn("deleteNotice","Remove",i,"bad")}</div>
-        <div class=grid>
+        <small class=grow role=status id="test${i}"></small>${btn("testNotice","Test on Pixoo",i)}${btn("deleteNotice","Remove",i,"bad")}</div>
         ${picker(i,"source","Notification source")}
+        <div class=grid>
         ${f("trigger","Trigger",[["Increase","Value increases"],["Decrease","Value decreases"],["On","Turns on"],["Change","State changes"],["Equals","Changes to…"]])}
         ${n.trigger==="Equals"?f("match","Target state",null,"text",'placeholder="e.g. idle"'):""}
         ${f("duration","Duration (seconds)",null,"number","min=1 max=600")}
-        ${f("style","Display style",["Default","Fixed","Scroll"])}
+        ${f("style","Display style",["Default","Fixed","Scroll"])}</div>
+        <div class=options>
         ${f("priority","Interrupt rotation",null,"checkbox")}
         ${f("counter","Show counter",null,"checkbox")}
+        ${f("quiet","Quiet hours",null,"checkbox")}</div>
+        ${n.quiet?'<div class=grid>'+f("start","Quiet from",null,"time")+f("end","Quiet until",null,"time")+'</div>':""}
+        <div class=art>
+        <canvas data-notice="${index}" width=16 height=16 aria-label="Notification preview"></canvas>
+        <div class=grow><div class=grid>
+        ${f("icon","Icon",[...Object.keys(noticeIcons),...(n.custom?["Custom"]:[])])}
         ${n.counter?"":f("label","Short label",null,"text",'maxlength="4" placeholder="Optional"')}
         ${f("textColor","Text color",null,"color")}
-        ${f("quiet","Quiet hours",null,"checkbox")}
-        ${n.quiet?f("start","Quiet from",null,"time")+f("end","Quiet until",null,"time"):""}
-        <div class="wide bar">
-        <canvas data-notice="${index}" width=16 height=16 style="width:112px;image-rendering:pixelated"></canvas>
-        <div class=grow>${f("icon","Icon",[...Object.keys(noticeIcons),...(n.custom?["Custom"]:[])])}
-        <small>Top left · counter or label at bottom right. Sample count if unavailable.</small></div></div>
-        <label class=wide>Upload icon<input type=file accept="image/png,image/jpeg,image/webp" data-notice-upload="${index}"></label>
-        <div class="wide bar">${btn("drawNotice","Draw icon",i)}${btn("editNotice","Edit icon",i)}
-        ${f("tint","Single icon color",null,"checkbox")}${n.tint?f("iconColor","Icon color",null,"color"):""}</div>
-        <small class=wide>Draw or upload up to 16 × 10 pixels. Larger images are resized. Test uses the saved display and bypasses quiet hours.</small>
+        ${n.tint?f("iconColor","Icon color",null,"color"):""}</div>
+        <div class=bar>
+        <label class=upload>Upload icon<input type=file accept="image/png,image/jpeg,image/webp" data-notice-upload="${index}"></label>
+        ${btn("drawNotice","Draw icon",i)}${btn("editNotice","Edit icon",i)}
+        ${f("tint","Single icon color",null,"checkbox")}</div></div>
         </div></section>`;
     };
     const slot = (s, i) => {
@@ -544,12 +559,11 @@ ${g("changeAfter","Change after (minutes)",null,"number","min=0 max=1440")}
 ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
 <small class="wide">Set fixed brightness to 0 for the day/night schedule. Set minutes to 0 to disable the timed change. Saving, powering on or restarting Home Assistant resets timers.</small>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
  <section><div class=bar><h3 class=grow>Notifications · ${c.notifications.length}</h3>
- ${btn("addMail","+ Gmail")}${btn("addNotice","+ Add notification","","good")}</div>
- <small>Choose any Home Assistant entity. For unread mail, search for Messages and select the IMAP sensor. Automatic must be on.</small>
+ ${btn("addNotice","+ Add notification","","good")}</div>
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.1.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.1.1 · Changes apply after saving.</small></footer></main>`;
     for(const canvas of r.querySelectorAll("canvas[data-notice]"))
       paintNotice(canvas,c.notifications[+canvas.dataset.notice],this.h.states);
     this.paintFaces=()=>{
@@ -730,8 +744,25 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       l = c.slots;
     try {
       if (a === "testNotice") {
-        await this.call("test_notice",settingsAt(c,i));
-        this.$("msg").textContent="Test queued · pending edits are not saved";
+        const payload=settingsAt(c,i);
+        const unknown=e=>e?.code==="unknown_command" || /unknown command/i.test(e?.message || String(e));
+        try {
+          await this.h.callWS({type:"pixoo_studio/test_notification",payload});
+        } catch(e) {
+          if(!unknown(e)) throw e;
+          try {
+            await this.call("test_notice",payload);
+          } catch(old) {
+            if(!unknown(old)) throw old;
+            throw new Error("Update Pixoo Studio, restart Home Assistant and refresh this page.");
+          }
+        }
+        const feedback=this.$("test"+i);
+        if(feedback){
+          feedback.textContent="Test queued";
+          clearTimeout(feedback.timer);
+          feedback.timer=setTimeout(()=>feedback.textContent="",3000);
+        }
         return;
       }
       if (a === "drawNotice" || a === "editNotice") {
@@ -741,7 +772,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           this.render();this.dirty();
         },n);
       }
-      if (a === "addMail" || a === "addNotice") c.notifications.push(newNotice(a==="addMail"));
+      if (a === "addNotice") c.notifications.push(newNotice());
       if (a === "deleteNotice") c.notifications.splice(-i-2,1);
       if (a === "reconnect") {
         if (this.saving) return;
@@ -859,7 +890,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       if (a === "clear") l[i].b = "";
       this.render();
       this.dirty();
-      if (a==="addMail" || a==="addNotice")
+      if (a==="addNotice")
         this.shadowRoot.querySelectorAll(".notice")[c.notifications.length-1]?.scrollIntoView({block:"center"});
       if (a === "add")
         this.shadowRoot

@@ -23,6 +23,128 @@ function codeFor(x) {
     "LOC"
   );
 }
+// Work on a private copy until the user applies the artwork.
+function pixelDesigner(root, image, apply) {
+  const d = document.createElement("dialog");
+  d.className = "pixel-editor";
+  d.setAttribute("aria-label", "Pixel designer");
+  const colors = ["ffffff","ff384e","ff8a24","ffdc33","50ec70","00d2ff","547aff","be69ff","ff61bc","000000"];
+  d.innerHTML = `
+    <div class="bar"><h3 class="grow">Pixel designer · 16 × 10</h3><button data-do="cancel">Cancel</button></div>
+    <div class="artwork">
+      <canvas class="pad" width="512" height="320" aria-label="Drawing area"></canvas>
+      <div><canvas class="sample" width="16" height="16" aria-label="Preview with sample time"></canvas><small>Sample time</small></div>
+    </div>
+    <div class="bar palette"><input aria-label="Custom color" type="color" value="#00d2ff">
+      ${colors.map(c=>`<button data-ink="${c}" aria-label="Color #${c}" style="background:#${c}"></button>`).join("")}</div>
+    <div class="bar">${["Pen","Eraser","Fill","Pick","Undo","Redo","Clear"].map(t=>`<button data-do="${t}">${t}</button>`).join("")}</div>
+    <div class="bar"><small class="grow">Drag to draw. Black turns a pixel off.<br>Save the slot after applying.</small><button class="good" data-do="apply">Use image</button></div>`;
+  root.querySelector("main").append(d);
+  const q = sel => d.querySelector(sel);
+  const pad = q(".pad"), color = q("input"), preview = q(".sample").getContext("2d");
+  const ctx = pad.getContext("2d"), undo = [], redo = [];
+  let pixels = (image || "000000".repeat(160)).toLowerCase().match(/.{6}/g);
+  let mode = "Pen", pointer = null, last = null, before;
+  function refresh() {
+    ctx.fillStyle = "#344252";
+    ctx.fillRect(0,0,512,320);
+    preview.fillStyle = "#000";
+    preview.fillRect(0,0,16,16);
+    pixels.forEach((v,i)=>{
+      const x=i%16, y=Math.floor(i/16);
+      ctx.fillStyle=preview.fillStyle="#"+v;
+      ctx.fillRect(x*32+1,y*32+1,30,30);
+      preview.fillRect(x,y,1,1);
+    });
+    preview.fillStyle="#00d2ff";
+    ["010011101110110","110000100010101","010011101110101","010010001000101","111011101110110"].forEach((row,y)=>{
+      [...row].forEach((bit,x)=>{if(bit==="1")preview.fillRect(x,y+11,1,1)});
+    });
+    for(const name of ["Pen","Eraser","Fill","Pick"])
+      q(`[data-do="${name}"]`).setAttribute("aria-pressed",mode===name);
+    q('[data-do="Undo"]').disabled=!undo.length;
+    q('[data-do="Redo"]').disabled=!redo.length;
+    q('[data-do="apply"]').disabled=pixels.every(p=>p==="000000");
+  }
+  function remember(old) {
+    if(old.some((v,i)=>pixels[i]!==v)){
+      undo.push(old);
+      if(undo.length>100)undo.shift();
+      redo.length=0;
+    }
+    refresh();
+  }
+  function point(e) {
+    const b=pad.getBoundingClientRect();
+    const x=Math.floor(16*(e.clientX-b.left)/b.width);
+    const y=Math.floor(10*(e.clientY-b.top)/b.height);
+    return x>=0 && x<16 && y>=0 && y<10 ? [x,y] : null;
+  }
+  function draw(e) {
+    const pos=point(e);
+    if(!pos){last=null;return}
+    const [x,y]=pos, index=y*16+x, ink=color.value.slice(1);
+    if(mode==="Pick"){
+      color.value="#"+pixels[index];
+      mode="Pen";
+    } else if(mode==="Fill"){
+      const old=pixels[index], queue=[index];
+      while(old!==ink && queue.length){
+        const i=queue.pop();
+        if(pixels[i]!==old)continue;
+        pixels[i]=ink;
+        if(i%16)queue.push(i-1);
+        if(i%16<15)queue.push(i+1);
+        if(i>=16)queue.push(i-16);
+        if(i<144)queue.push(i+16);
+      }
+    } else {
+      const [a,b]=last||pos;
+      const n=Math.max(1,Math.abs(x-a),Math.abs(y-b));
+      for(let j=0;j<=n;j++)
+        pixels[Math.round(b+(y-b)*j/n)*16+Math.round(a+(x-a)*j/n)]=mode==="Eraser"?"000000":ink;
+      last=pos;
+    }
+    refresh();
+  }
+  pad.onpointerdown=e=>{
+    if(pointer!==null || e.button!==0)return;
+    before=pixels.slice();
+    if(mode==="Fill"||mode==="Pick"){draw(e);remember(before);return}
+    pointer=e.pointerId;
+    pad.setPointerCapture(pointer);
+    draw(e);
+  };
+  pad.onpointermove=e=>{if(pointer===e.pointerId)draw(e)};
+  pad.onlostpointercapture=pad.onpointercancel=pad.onpointerup=e=>{
+    if(pointer!==e.pointerId)return;
+    pointer=null;
+    last=null;
+    remember(before);
+  };
+  color.oninput=()=>{if(mode!=="Fill")mode="Pen";refresh()};
+  d.onclick=e=>{
+    e.stopPropagation();
+    const {ink,do:action}=e.target.dataset;
+    if(pointer!==null)return;
+    if(ink){color.value="#"+ink;color.oninput();return}
+    if(!action)return;
+    if(action==="cancel"||action==="apply"){
+      d.close();
+      if(action==="apply")apply(pixels.join(""));
+      return;
+    }
+    if(action==="Undo"){redo.push(pixels);pixels=undo.pop()}
+    else if(action==="Redo"){undo.push(pixels);pixels=redo.pop()}
+    else if(action==="Clear"){const old=pixels;pixels=Array(160).fill("000000");remember(old)}
+    else mode=action;
+    refresh();
+  };
+  d.onclose=()=>d.remove();
+  refresh();
+  d.showModal();
+}
+
 async function resizeImage(file) {
   if (
     !file ||
@@ -68,6 +190,17 @@ const clock = () => ({
 });
 const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", "Power off"];
 const css = `
+.pixel-editor{background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:16px;width:min(680px,96vw);padding:16px;max-height:92dvh;overflow:auto}
+.pixel-editor::backdrop{background:#010710bc}
+.pixel-editor .bar+.bar{margin-top:12px}
+.pixel-editor .artwork{display:grid;grid-template-columns:1fr 22%;gap:12px;align-items:center;margin:14px 0;text-align:center}
+.pixel-editor canvas{width:100%;height:auto;display:block;image-rendering:pixelated}
+.pixel-editor .pad{touch-action:none;cursor:crosshair;user-select:none}
+.pixel-editor .palette input{width:54px;margin:0}
+.pixel-editor .palette button{width:34px;min-height:34px;border-radius:50%}
+.pixel-editor button[aria-pressed=true]{color:#10252b;background:var(--accent)}
+@media(max-width:540px){.pixel-editor{padding:10px}.pixel-editor .artwork{display:block}.pixel-editor .artwork>div{display:flex;align-items:center;gap:10px;margin-top:8px}.pixel-editor .sample{width:80px}}
+
 .faces{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px;margin:6px 0 12px}.faces button{display:grid;justify-items:center;gap:7px;align-content:start;font-size:12px;padding:8px 3px}.faces button[aria-pressed=true]{border:2px solid #23b99c;background:#1a897722}.faces canvas{width:80px;height:80px;max-width:100%;image-rendering:pixelated;background:#081217;border-radius:6px}.choose{grid-column:1/-1}.choose summary{font-size:14px}.choose details{margin:0;padding:10px}.choose .faces{grid-template-columns:repeat(6,1fr)}@media(max-width:850px){.choose .faces{grid-template-columns:repeat(3,1fr)}}@media(max-width:365px){.choose .faces{grid-template-columns:repeat(2,1fr)}}:host{display:block;color:var(--primary-text-color);font:15px/1.45 system-ui;--accent:#57e4c2;--line:var(--divider-color,#8885);--bg:var(--ha-card-background,var(--card-background-color,#fff))}
 *{box-sizing:border-box}main{max-width:1080px;padding:14px;margin:auto}header,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{background:#10252b;color:white;padding:16px;border-radius:18px}h2,h3,p{margin:0}h2{font-size:21px}h3{font-size:16px}small,.hint{color:var(--secondary-text-color);font-size:13px}header small{color:#b4d7d4}.grow{flex:1}section,details{border:1px solid var(--line);border-radius:16px;background:var(--bg);padding:16px;margin:12px 0}summary{cursor:pointer;font-weight:600}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:12px 0}label{display:block;font-size:13px;min-width:0}input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px;min-height:42px}input,select{display:block;width:100%;margin-top:5px;font-size:15px}input[type=checkbox]{display:inline;width:18px;min-height:0;height:18px;vertical-align:middle;accent-color:#008b76;margin:0 6px 0 0}button{cursor:pointer;font-weight:550;font-size:14px}button:hover{border-color:#008b76}button.good{color:#0a2520;background:var(--accent);border:0}.bad{color:#db5847}.slot{border-left:4px solid #21b89d}.slot.muted{border-left-color:#888}.slot .bar button{padding:7px 10px}.n{border-radius:9px;background:#133e43;color:#75efcf;padding:6px 10px}#msg{color:#ffcca3;width:100%;overflow-wrap:anywhere}#msg:empty{display:none}.results{max-height:230px;overflow:auto}.results button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}.entity{overflow-wrap:anywhere}a{color:inherit}.top{position:sticky;top:0;z-index:2}#save{font-weight:bold}footer{text-align:center;padding:15px}input[type=color]{padding:4px}button:disabled{opacity:.45} @media(max-width:540px){main{padding:6px}header,section,details{padding:12px}.bar{gap:5px}.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}.slot .bar button{font-size:13px}.top{position:static}}
 .grid>.entity{grid-column:1/-1;min-width:0}
@@ -241,6 +374,7 @@ class PixooStudio extends HTMLElement {
           '<div class="wide"><label>Countdown image · optional<input type=file accept="image/png,image/jpeg,image/webp" data-upload="' +
           i +
           '"></label><small>Fits a 16 × 10 area. Only the small pixel copy is saved. An image overrides the label and uses Fixed mode.</small></div>';
+        body += '<div class="wide bar">' + btn("designImage", s.image ? "Edit image" : "Pixel designer", i, "good") + "</div>";
         if (s.image)
           body +=
             '<div class="wide bar"><canvas width="16" height="10" data-picture="' +
@@ -323,7 +457,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
 <small class="wide">Set fixed brightness to 0 for the day/night schedule. Set minutes to 0 to disable the timed change. Saving, powering on or restarting Home Assistant resets timers.</small>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.2 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.3 · Changes apply after saving.</small></footer></main>`;
     this.paintFaces=()=>{
       for(const canvas of r.querySelectorAll("canvas[data-face]")){
         const col=c.slots[+canvas.dataset.slot].color||"#35edda"
@@ -495,6 +629,14 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         return;
       }
       if (a === "useCode") l[i].tag = codeFor(c.cities.find(x=>x.id===l[i].place));
+      if (a === "designImage") {
+        const slot = l[i];
+        return pixelDesigner(this.shadowRoot, slot.image, hex => {
+          slot.image = hex;
+          this.render();
+          this.dirty();
+        });
+      }
       if (a === "dropImage") delete l[i].image;
       if ((a==="ip"||a==="find")&&!c.external) {
         this.$("sources").open=true;

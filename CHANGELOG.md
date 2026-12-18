@@ -1,3 +1,8 @@
+# 1.2.0
+
+- Show active notifications in rotation alongside immediate alerts. Existing rules use Auto.
+- Add a microphone-driven music visualizer for selected Home Assistant media players with adjustable timing and effect.
+
 # 1.1.1
 
 - Give Test on Pixoo a dedicated command with support for the previous command.

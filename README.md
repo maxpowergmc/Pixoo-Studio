@@ -140,7 +140,25 @@ In **Rotation**, enable **Automatic** and choose **+ Add slot → Type → Displ
 
 The display uses `divoom.off` and stays asleep across saves and Home Assistant restarts. Priority alerts pause too. **Save & resume** uses `divoom.on`, enables Automatic and starts from the first slot. Move or disable an immediate first Display off slot before waking. Bluetooth commands and pending weather requests can delay a transition.
 
+## Music visualizer
+
+1. Set the display mode to **Rotation** and turn on **Automatic**.
+2. Enable **Music visualizer**. Under **Add player**, choose one or more Home Assistant media players. Select Spotify or the device playing Apple Music, such as a compatible speaker or Apple TV.
+3. Choose a duration in seconds (1–86400) and an effect number supported by your Pixoo. The default is effect 2 for 20 seconds.
+4. Choose **Between slots** for visualizer → clock → visualizer → weather and so on. **Between full rotations** plays the visualizer once per complete pass. Save the settings.
+
+When any selected player reports playback, the display uses the native `divoom.visualization` action. Its microphone reacts to nearby sound, including other noises. Headphones and remote speakers may produce little movement. Pixoo Studio reads player state and metadata locally. It does not retrieve the audio stream or require music service credentials.
+
+**Music only** checks media type and falls back to artist or music app metadata when the type is missing. If the player reports only playback state, turn this option off for that set of players. Video playback may then activate the visualizer. When all players pause or stop, normal rotation resumes. Priority notifications can interrupt the visualizer.
+
 ## Notifications
+
+**In rotation** includes notices at the end of each pass in Rotation mode, independently of **Interrupt rotation**. Each appearance uses the current entity value, icon, style and duration. Quiet hours and disabled rules are respected.
+
+- **Auto** repeats increasing counters while above zero, on/off alerts while on and matching states while matched. Other triggers repeat for 15 minutes by default.
+- **Above zero** hides zero and negative values. **After trigger** repeats for 1–1440 minutes after the latest matching event. This temporary history resets on save or restart.
+- **Always** includes any available value. **Off** keeps only event notifications.
+
 
 Open **Notifications** above the rotation. Enable **Automatic**, select a display and save. These are temporary notices triggered by entity state changes. They run independently of your slots.
 

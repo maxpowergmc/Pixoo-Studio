@@ -245,6 +245,9 @@ const clock = () => ({
 const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", "Transfer speed", "Sound level", "Effect", ["Power off","Display off"]];
 const musicSamples=[["Levels", "000000 00df91 ffc133 ff4058", "0000000000000000000000000003000003000000000300000300000000330000030000000033000022200000002200002220000000222000222000200022200022200022002220021110001101111001111001110111100111110111111110011111011111111111111101111111111111111111111111111111111111111111"], ["Mirror", "000000 00deff 7764ff ff48bb", "0000000000000000030000000003000003000000003300003330000000333000222000220022200222200222022220021111011111111111111111111111111111111111111111111111011111111111222002220222200222200022002220023330000000333000030000000033000003000000000300000000000000000000"], ["Wave", "000000 1666ff 12dbfc eaffff", "0000000000000000000000000100000000000000121000000000000023200000000000013230000000000012213000000000012310110000000112320002000110023331000300023113321000021003323321000001201213311000000031210220000000003230011000000000133000000000000003100000000000000100"], ["Orbit", "000000 ff347d ff7e32 ffed84", "0000000000000000000000001100000000003000111200000003300011122000003333000122220000223000000233000222200000033330022200000000333001110000000000000111100000000000001100000001000000000030021111000000033322211000000003332221000000000033220000000000000000000000"], ["Rain", "000000 104bac 00e69d c8ffdc", "3011012100000002001101210000000200210221000000020122023100000103012202020000010001320302010011000103100201101100020010030110121002001000011012100200100002102210030020001220231000002000122020200000200013203020000030001031002010000000200100301000000020010000"], ["Pulse", "000000 6e30f7 f53dca ffd7fc", "0003322222233000003221111112230003221100001122303221000000001223321000333300012321100322223001122100322112230012210032100123001221003210012300122100322112230012211003222230011232100033330001233221000000001223032211000011223000322111111223000003322222233000"], ["K.I.T.T.", "000000 380303 ff1006 ffa12e", "0000001111000000000000222200000030111022220111033022202222022203002220222202220030222022220222033022202222022203001110222201110000000022220000000000001111000000200000000000000220000111111000020000000000000000200003333330000220000000000000020000011111100000"]];
 const css = `
+.speed-options{display:grid;grid-template-columns: minmax(0,1fr) minmax(0,2fr);gap:8px;align-items:end}
+.speed-options label{min-width:0}
+@media(max-width:760px){.grid>.speed-options{grid-column:1/-1}}
 .effects{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:12px 0}
 .effects button{display:grid;justify-items:center;gap:7px;min-width:0}
 .effects button[aria-pressed=true]{border-color:#21b89d;box-shadow:inset 0 0 0 1px #21b89d;background:#21b89d18}
@@ -610,7 +613,14 @@ class PixooStudio extends HTMLElement {
       if (s.kind === "Transfer speed"){
         s.unit ??= "MB/s";
         s.hideIdle ??= true;
-        body+=picker(i,"a","Download or upload speed")+
+        for(const key of ["a","b"]){
+          s[key+"Code"]??="";
+          s[key+"Direction"]??="None";
+          body+=picker(i,key,key==="a"?"Primary speed sensor":"Second speed sensor (optional)")+
+            `<div class="speed-options">${f(key+"Code","Code",null,"text",'maxlength="3" placeholder="'+key.toUpperCase()+'"')}
+            ${f(key+"Direction","Arrow",[["None","None"],["Download","↓ Download"],["Upload","↑ Upload"]])}</div>`;
+        }
+        body+=`<small class="wide">Both speeds use the same unit. Fixed mode shows the top and bottom readings together.</small>`+
           f("unit","Display unit",["MB/s","kB/s","MiB/s","KiB/s","GB/s","Mbit/s","Gbit/s","B/s"])+
           f("hideIdle","Hide when idle",null,"checkbox");
       }
@@ -660,7 +670,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.7.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.8.0 · Changes apply after saving.</small></footer></main>`;
     const paintEffects=()=>{
     for(const canvas of r.querySelectorAll("canvas[data-effect],canvas[data-motion]")){
       const local=remote||canvas.dataset.motion!==undefined;
@@ -764,6 +774,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         paintEffects();this.dirty();return;
       }
       if (!k) return;
+      if(k==="aCode"||k==="bCode")t.value=t.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,3);
       if(k==="design"){this.selectFace(i,+t.value);return}
       let o = settingsAt(c,i);
       o[k] =
@@ -870,7 +881,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         .slice(0, 60)
         .map(
           (id) =>
-            `<button data-index="${i}" data-action="pick" data-key="${k}" data-id="${esc(id)}">${esc(this.h.states[id].attributes.friendly_name || id)}<br><small>${esc(id)}</small></button>`,
+            `<button data-index="${i}" data-action="pick" data-key="${k}" data-id="${esc(id)}">${esc(this.h.states[id].attributes.friendly_name || id)}<br><small>${esc(id)}${s.kind==="Transfer speed"?" · "+esc(this.h.states[id].state)+" "+esc(this.h.states[id].attributes.unit_of_measurement):""}</small></button>`,
         )
         .join("") +
       `<small>${list.length} matches · refine to narrow results</small>`;

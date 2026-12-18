@@ -1,3 +1,7 @@
+# 1.1.0
+
+- Add notifications for entity state changes with optional unread mail preset, custom icons, colors, quiet hours, priority and a display test.
+
 # 1.0.2
 
 - Add a Power off slot, Save & power on, fixed brightness and a timed brightness change.

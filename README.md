@@ -6,7 +6,7 @@ Turn the original **16 × 16 Bluetooth Divoom Pixoo** into a rotating Home Assis
 
 *These examples use the integration’s pixel renderer and sample data. The two sensor readings share one screen, one per row.*
 
-[Install](#installation) · [Build a rotation](#build-a-rotation) · [Clocks](#clocks) · [Weather](#weather) · [Countdown](#countdown) · [Entities](#entities) · [Alerts](#priority-alerts) · [Upgrade](#upgrading-from-a-manual-installation) · [Troubleshooting](#troubleshooting)
+[Install](#installation) · [Build a rotation](#build-a-rotation) · [Clocks](#clocks) · [Weather](#weather) · [Countdown](#countdown) · [Entities](#entities) · [Notifications](#notifications) · [Alerts](#priority-alerts) · [Upgrade](#upgrading-from-a-manual-installation) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
@@ -42,7 +42,7 @@ Use **+ Add slot** to start a new item or **Duplicate** to copy one. Move items 
 
 - **Seconds per slot** accepts 1–600 seconds. A one-second slot is valid. Bluetooth transfers and network requests can affect timing.
 - **Rotation** plays enabled slots in order. **Clock only** includes local and world clocks. **Data only** includes Weather, Countdown and Entities.
-- **Default style** controls text in Entities and Countdown. Each of those slots can inherit **Default** or override it with **Fixed** or **Scroll**. Give scrolling messages enough time to finish.
+- **Display style** is independent for every content slot and notification. **Default** follows the global setting. **Fixed** and **Scroll** override it. Notifications start in Fixed. Display off is a control with no content. Clocks, weather and notices scroll as graphics to preserve colors and icons, using more Bluetooth traffic. Allow several seconds for a full pass. Entities and countdowns use scrolling text.
 - **Automatic** starts or pauses the controller. Pausing stops new sends and can leave the last frame on the display.
 
 ## Clocks
@@ -108,7 +108,7 @@ Choose **Countdown**, enter a target date and time in the Home Assistant time zo
 - **Scroll** shows the event description, up to 80 characters, and the remaining time. It switches to seconds in the final minute.
 - **Countdown color** sets the remaining time and DONE color independently for each slot. Fixed labels keep their original color. Scroll uses one color for the full message. The Pixel designer preview uses your selection.
 - **Pixel designer** opens a 16 × 10 grid. Draw with a finger or mouse, pick colors, fill connected areas, erase or undo strokes. The preview uses a sample countdown. Choose **Use image** and then **Save**. **Edit image** reopens any drawing or uploaded picture. The display reduces the final frame to 16 colors including black and the countdown color.
-- **Countdown image** accepts PNG, JPEG or WebP up to 12 MB. The editor fits the image into 16 × 10 pixels and saves only the small pixel copy. A simple, high-contrast symbol works best. The image replaces the label and forces Fixed mode. Choose **Remove image** to return to text.
+- **Countdown image** accepts PNG, JPEG or WebP up to 12 MB. The editor fits the image into 16 × 10 pixels and saves only the small pixel copy. A simple, high-contrast symbol works best. Fixed shows the image above the timer. Scroll shows the description and remaining time, keeping the image saved for Fixed. Choose **Remove image** to return to text.
 
 At the target time the display shows **DONE**. The slot stays in the rotation until you disable or remove it.
 
@@ -139,6 +139,36 @@ After switching the Pixoo back on, press **Reconnect** to restart the saved rota
 In **Rotation**, enable **Automatic** and choose **+ Add slot → Type → Display off**. Place it after a display slot. Set **Display off after (minutes)** to 0 to switch off when reached, or 1–1440 to keep rotating for that many minutes after the first visit. The earliest deadline wins. For a timer that starts immediately, put a delayed Display off slot first.
 
 The display uses `divoom.off` and stays asleep across saves and Home Assistant restarts. Priority alerts pause too. **Save & resume** uses `divoom.on`, enables Automatic and starts from the first slot. Move or disable an immediate first Display off slot before waking. Bluetooth commands and pending weather requests can delay a transition.
+
+## Notifications
+
+Open **Notifications** above the rotation. Enable **Automatic**, select a display and save. These are temporary notices triggered by entity state changes. They run independently of your slots.
+
+### Unread mail
+
+![Simulated Pixoo display showing a mail icon and 42 unread messages](pixoo-mail.png)
+
+1. Choose **+ Gmail** for the multicolor M, or **+ Add notification** to start with a different icon.
+2. In **Notification source**, search for **Messages** and select the IMAP sensor that counts unread inbox messages. Check that the sensor value matches your inbox.
+3. Use **Value increases**, **Show counter** and **Interrupt rotation**. The Gmail preset selects all three. The default duration is eight seconds.
+4. Choose **Test on Pixoo** to show the current count, then **Save** to enable the rule.
+
+The icon sits at the top left and the current unread total sits at the bottom right. The number is the total, not the change. The display fits four digits and uses 999+ above 9999. The rule reads the entity state only. It needs no mailbox credentials, message bodies, subjects or sender addresses. A message marked unread can trigger the same alert. A new message may go unnoticed if the total does not increase between updates.
+
+### Any Home Assistant entity
+
+Create a separate rule for each source. Pick a built-in icon, **Upload icon** (PNG, JPEG or WebP up to 12 MB), **Draw icon** or **Edit icon**. The 16 × 10 designer supports touch, undo and fill. Uploads are resized locally and aligned to the top left. Use **Single icon color** to tint the whole icon or keep its original colors. Disable **Show counter** to show a four-character label or leave the label empty for an icon alone.
+
+| Example | Choose a source from your installation | Trigger |
+| --- | --- | --- |
+| NAS | Disk warning binary sensor | Turns on |
+| Transmission | Completed downloads count | Value increases |
+| Radarr or Sonarr | Queue count | Value decreases |
+| Device activity | Status entity | Changes to… with an exact state such as idle |
+
+These examples depend on the entities your integrations provide. A smaller queue can also mean a canceled download. **State changes** covers any new valid state. Startup, unavailable values and attribute-only changes are ignored.
+
+**Interrupt rotation** requests immediate display. Otherwise the notice waits for a slot boundary. Existing priority alarms take precedence. Repeated pending changes from one rule merge into a single notice with the latest value. Pending notices expire after ten minutes. Rotation resumes at the next slot. **Quiet hours** use the Home Assistant time zone and can span midnight. Equal times disable the quiet interval. Tests bypass quiet hours and do not save edits. Paused and sleeping displays stay paused until you resume.
 
 ## Priority alerts
 

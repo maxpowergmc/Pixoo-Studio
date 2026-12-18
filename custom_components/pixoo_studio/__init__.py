@@ -196,8 +196,9 @@ def migrate_effects(c):
     c["effectCount"] = 12
     c["visual"] = c.get("visual", 2) % 12
     for slot in c.get("slots", []):
-        if slot.get("kind") == "Sound level" and type(slot.get("effect")) is int:
-            slot["effect"] %= 12
+        if slot.get("kind") == "Sound level":
+            slot.pop("effect", None)
+            slot.pop("animate", None)
 
 
 def effect_family(c):
@@ -353,12 +354,10 @@ def validate(hass, c):
             if s["kind"] == "World clock":
                 require(s["place"] in cities, "Choose a city for the world clock")
         if s["kind"] == "Effect":
+            require(isinstance(s.get("liveMic", False), bool), "Check slot microphone")
             require(number(s.get("motion"), 0, len(EFFECTS)-1), "Choose an effect")
         if s["kind"] == "Sound level":
             validate_sound_schedule(s)
-            require(isinstance(s.get("animate"), bool), "Check sound animation")
-            if s["animate"]:
-                require(number(s.get("effect"), 0, c.get("effectCount", 12)-1), "Choose a sound effect")
         if s["kind"] == "Transfer speed":
             require(s.get("unit") in UNITS, "Choose a transfer speed unit")
             require(isinstance(s.get("hideIdle", True), bool), "Check idle setting")
@@ -734,18 +733,14 @@ class Studio:
         # Keep the original display target even if settings change mid-slot.
         device = target(self.h, c)
         end = time.monotonic() + duration
-        tail = min(3, duration / 3) if slot["animate"] else 0
         try:
             await self.send("noise", value=True, device=device)
             try:
-                await self.wait(max(0, end - tail - time.monotonic()))
+                await self.wait(max(0, end - time.monotonic()))
             except TimeoutError:
                 pass
         finally:
             await self.send("noise", value=False, device=device)
-        if tail and not self.wake.is_set() and self.c is c and time.monotonic() < end:
-            await self.send("visualization", number=slot["effect"], device=device)
-            return max(.01, end - time.monotonic())
         return .01
 
     async def show_rate(self, slot, style, value):
@@ -919,6 +914,8 @@ class Studio:
                 continue
             if kind == "Sound level" and s.get("schedule", "Always") != "Always" and idx not in windows:
                 continue
+            if kind == "Effect" and s.get("liveMic") and self.live_level() is None:
+                continue
             if kind == "Transfer speed":
                 value = readings(self.h.states, s)
                 if value is None:
@@ -930,7 +927,7 @@ class Studio:
             self.status = f"Slot {idx+1} · {kind}"
             if kind == "Effect":
                 self.status += " · " + EFFECTS[s["motion"]][0]
-                return await self.play_motion(s["motion"], duration, c)
+                return await self.play_motion(s["motion"], duration, c, s.get("liveMic", False))
             if kind == "Sound level":
                 return await self.show_sound(c, s, windows.get(idx))
             if kind == "Transfer speed":
@@ -1132,6 +1129,11 @@ async def manage(hass, connection, msg):
                 studio.music_due = True
                 if not studio.protected:
                     studio.wake.set()
+            if fresh and studio.status == "Clock · fallback" and any(
+                s.get("enabled") and s.get("kind") == "Effect" and s.get("liveMic")
+                for s in studio.c.get("slots", [])
+            ):
+                studio.wake.set()
             result = True
         elif op == "mic_stop":
             if studio.mic_owner is connection:

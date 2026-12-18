@@ -649,13 +649,23 @@ class PixooStudio extends HTMLElement {
           '<small class="wide">City code on the right, icon on the left. Without a code the icon is centered. Blue low on the left · amber high on the right (°C). Multiple forecasts share the slot duration. Rounded coordinates go to Open-Meteo. Home public IP uses GeoJS on the Home Assistant server, even when your phone is away.</small>';
       }
       if (s.kind === "Effect"){
-        s.motion ??= 6;
-        s.liveMic ??= false;
-        body+=f("liveMic","Use panel microphone",null,"checkbox");
-        if(s.liveMic)body+=micControls;
-        body+=f("motion","Effect",musicSamples.map(([name],id)=>[id,name]))+colorTools(s.motion);
-        body+=`<div class="bar wide"><canvas width="16" height="16" style="width:96px;height:96px;image-rendering:pixelated" data-motion="${s.motion}"></canvas>
-          ${btn("testMotion","Test on Pixoo · 5s",i)}<small id="motionStatus${i}" role="status">${s.motion===6&&!s.liveMic?"Simulated speech rhythm":""}</small></div>`;
+        s.family ??= "Studio";
+        body+=f("family","Effect source",[["Native","Pixoo microphone"],["Studio","Studio animations"]]);
+        if(s.family==="Native"){
+          s.visual ??= c.visual;
+          s.liveMic=false;
+          body+=f("visual","Microphone effect",Array.from({length:12},(_,id)=>[id,"Effect "+(id+1)]));
+          body+=`<div class="bar wide">${btn("testMotion","Test on Pixoo · 5s",i)}
+            <small id="motionStatus${i}" role="status">Uses the built-in Pixoo microphone. You can close the panel.</small></div>`;
+        }else{
+          s.motion ??= 6;
+          s.liveMic ??= false;
+          body+=f("liveMic","Use panel microphone",null,"checkbox");
+          if(s.liveMic)body+=micControls;
+          body+=f("motion","Effect",musicSamples.map(([name],id)=>[id,name]))+colorTools(s.motion);
+          body+=`<div class="bar wide"><canvas width="16" height="16" style="width:96px;height:96px;image-rendering:pixelated" data-motion="${s.motion}"></canvas>
+            ${btn("testMotion","Test on Pixoo · 5s",i)}<small id="motionStatus${i}" role="status">${s.motion===6&&!s.liveMic?"Simulated speech rhythm":""}</small></div>`;
+        }
       }
       if (s.kind === "Sound level"){
         delete s.animate;delete s.effect;
@@ -743,7 +753,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.9.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.9.1 · Changes apply after saving.</small></footer></main>`;
     const paintEffects=()=>{
     for(const canvas of r.querySelectorAll("canvas[data-effect],canvas[data-motion]")){
       const local=studio||canvas.dataset.motion!==undefined;
@@ -864,7 +874,8 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         }
         if(k==="limitMinutes"||k==="enabled")delete o.timerUntil;
       }
-      if(k==="effect"||k==="motion")o[k]=Number(t.value);
+      if(k==="family"&&i>=0&&o.family==="Native")o.liveMic=false;
+      if(k==="visual"||k==="motion")o[k]=Number(t.value);
       if(i < -1){
         if(k==="icon"){
           o.image=o.icon==="Custom"?o.custom:noticeBitmap(o.icon);
@@ -888,6 +899,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         c.slots[i] = {
           ...clock(),
           kind: t.value,
+          ...(t.value==="Effect"?{family:"Native",visual:c.visual}:{}),
           enabled: o.enabled,
           duration: o.duration || 15,
           offMinutes: 30,
@@ -983,7 +995,10 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       if(a==="pickEffect")c[c.family==="Studio"?"motion":"visual"]=i;
       if(a==="removePhoto")delete c.effectPhotos[c.visual];
       if(a==="testMotion"){
-        await this.call("test_effect",{engine:"Playback",liveMic:l[i].liveMic,motion:l[i].motion,palettes:c.palettes});
+        const slot=l[i];
+        await this.call("test_effect",slot.family==="Native"
+          ?{engine:"Mic",family:"Native",visual:slot.visual}
+          :{engine:"Playback",family:"Studio",liveMic:slot.liveMic,motion:slot.motion,palettes:c.palettes});
         const feedback=this.$("motionStatus"+i);
         if(feedback)feedback.textContent="Test queued";
         return;

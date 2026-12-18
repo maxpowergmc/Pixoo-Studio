@@ -355,7 +355,12 @@ def validate(hass, c):
                 require(s["place"] in cities, "Choose a city for the world clock")
         if s["kind"] == "Effect":
             require(isinstance(s.get("liveMic", False), bool), "Check slot microphone")
-            require(number(s.get("motion"), 0, len(EFFECTS)-1), "Choose an effect")
+            require(s.get("family", "Studio") in ("Native", "Studio"), "Choose the effect source")
+            if s.get("family") == "Native":
+                require(number(s.get("visual"), 0, 11), "Choose Pixoo effect 1–12")
+                require(not s.get("liveMic"), "Turn off the panel microphone for native effects")
+            else:
+                require(number(s.get("motion"), 0, len(EFFECTS)-1), "Choose an effect")
         if s["kind"] == "Sound level":
             validate_sound_schedule(s)
         if s["kind"] == "Transfer speed":
@@ -926,6 +931,10 @@ class Studio:
             duration = s["duration"]
             self.status = f"Slot {idx+1} · {kind}"
             if kind == "Effect":
+                if s.get("family") == "Native":
+                    self.status += f" · Pixoo microphone {s['visual'] + 1}"
+                    await self.send("visualization", number=s["visual"])
+                    return duration
                 self.status += " · " + EFFECTS[s["motion"]][0]
                 return await self.play_motion(s["motion"], duration, c, s.get("liveMic", False))
             if kind == "Sound level":
@@ -1242,7 +1251,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.9.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.9.1"
 
 
 async def async_setup(hass, config):

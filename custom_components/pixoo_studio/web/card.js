@@ -320,6 +320,9 @@ class PixooStudio extends HTMLElement {
   connectedCallback() {
     this.init();
   }
+  micUI(name,key,value){
+    for(const node of this.shadowRoot.querySelectorAll("."+name))node[key]=value;
+  }
   stopMic(){
     const mic=this.mic;
     if(!mic)return;
@@ -330,8 +333,8 @@ class PixooStudio extends HTMLElement {
     mic.stream?.getTracks().forEach(track=>track.stop());
     mic.context?.close().catch(()=>{});
     if(mic.sent)this.call("mic_stop").catch(()=>{});
-    if(this.$("micToggle"))this.$("micToggle").textContent="Start microphone";
-    if(this.$("micMeter"))this.$("micMeter").value=0;
+    this.micUI("micToggle","textContent","Start microphone");
+    this.micUI("micMeter","value",0);
   }
   async startMic(){
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)
@@ -341,7 +344,7 @@ class PixooStudio extends HTMLElement {
     mic.hide=()=>{if(document.hidden)this.stopMic()};
     document.addEventListener("visibilitychange",mic.hide);
     window.addEventListener("pagehide",mic.stop);
-    this.$("micToggle").textContent="Cancel";
+    this.micUI("micToggle","textContent","Cancel");
     try{
       mic.context=new AudioContext();
       await mic.context.resume();
@@ -355,7 +358,7 @@ class PixooStudio extends HTMLElement {
       mic.source=mic.context.createMediaStreamSource(stream);
       mic.source.connect(analyser);
       const samples=new Float32Array(analyser.fftSize);
-      this.$("micToggle").textContent="Stop microphone";
+      this.micUI("micToggle","textContent","Stop microphone");
       const sample=async()=>{
         if(this.mic!==mic||mic.busy)return;
         analyser.getFloatTimeDomainData(samples);
@@ -363,13 +366,13 @@ class PixooStudio extends HTMLElement {
         for(const v of samples)energy+=v*v;
         const db=10*Math.log10(energy/samples.length+1e-12);
         const level=Math.round(Math.min(100,Math.max(0,(db+65)*2)));
-        if(this.$("micMeter"))this.$("micMeter").value=level;
+        this.micUI("micMeter","value",level);
         mic.busy=mic.sent=true;
         try{await this.call("mic_level",{level})}
         catch(e){
           if(this.mic===mic){
             this.stopMic();
-            if(this.$("effectStatus"))this.$("effectStatus").textContent=e.message||"Microphone connection lost";
+            this.micUI("micStatus","textContent",e.message||"Microphone connection lost");
           }
         }finally{mic.busy=false}
       };
@@ -446,7 +449,10 @@ class PixooStudio extends HTMLElement {
     c.family ??= remote?"Studio":"Native";
     c.liveMic ??= false;
     const studio=c.family==="Studio";
-    if(!c.music||!studio||!c.liveMic)this.stopMic();
+    if(!(c.music&&studio&&c.liveMic)&&!c.slots.some(s=>s.kind==="Effect"&&s.liveMic))this.stopMic();
+    const micControls=`<div class="wide bar"><button class="micToggle" data-action="toggleMic">${this.mic?"Stop microphone":"Start microphone"}</button>
+ <meter class="micMeter" aria-label="Microphone level" min="0" max="100" value="0"></meter>
+ <small>Uses this phone or computer. Keep this panel visible over HTTPS. Only levels are sent to Home Assistant.</small><small class="micStatus" role="status"></small></div>`;
     c.effectCount = 12;
     c.visual %= 12;
     c.palettes ??= {};
@@ -644,12 +650,15 @@ class PixooStudio extends HTMLElement {
       }
       if (s.kind === "Effect"){
         s.motion ??= 6;
+        s.liveMic ??= false;
+        body+=f("liveMic","Use panel microphone",null,"checkbox");
+        if(s.liveMic)body+=micControls;
         body+=f("motion","Effect",musicSamples.map(([name],id)=>[id,name]))+colorTools(s.motion);
         body+=`<div class="bar wide"><canvas width="16" height="16" style="width:96px;height:96px;image-rendering:pixelated" data-motion="${s.motion}"></canvas>
-          ${btn("testMotion","Test on Pixoo · 5s",i)}<small id="motionStatus${i}" role="status">${s.motion===6?"Simulated speech rhythm":""}</small></div>`;
+          ${btn("testMotion","Test on Pixoo · 5s",i)}<small id="motionStatus${i}" role="status">${s.motion===6&&!s.liveMic?"Simulated speech rhythm":""}</small></div>`;
       }
       if (s.kind === "Sound level"){
-        s.animate ??= false;
+        delete s.animate;delete s.effect;
         s.schedule ??= "Always";
         s.continuous ??= false;
         body+=f("schedule","Schedule",[["Always","Every rotation"],["Daily","Daily"],["Timer","Timer"]]);
@@ -670,10 +679,6 @@ class PixooStudio extends HTMLElement {
             body+=`<div class=bar><small>${until.getTime()>Date.now()?"Ends "+esc(until.toLocaleTimeString("en-GB",{timeZone:zone})):"Finished"}</small>${btn("restartSound","Restart on save",i)}</div>`;
           }else body+="<small>Starts on save</small>";
         }
-        s.effect ??= c.visual;
-        s.effect %= 12;
-        body+=f("animate","Follow meter with animation",null,"checkbox");
-        if(s.animate)body+=f("effect","Microphone effect",Array.from({length:c.effectCount},(_,n)=>[n,"Effect "+(n+1)]));
       }
       if (s.kind === "Transfer speed"){
         s.unit ??= "MB/s";
@@ -722,9 +727,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
  ${g("engine","Start condition",[["Mic","In rotation"],["Playback","During playback"]])}
  ${g("family","Effects",[["Native","Pixoo microphone · 12"],["Studio","Studio animations · 7"]])}
  ${studio?g("liveMic","Use panel microphone",null,"checkbox"):""}
- ${studio&&c.liveMic?`<div class="wide bar"><button id="micToggle" data-action="toggleMic">${this.mic?"Stop microphone":"Start microphone"}</button>
- <meter id="micMeter" aria-label="Microphone level" min="0" max="100" value="0"></meter>
- <small>Uses this phone or computer. Keep this panel visible over HTTPS. Only levels are sent to Home Assistant.</small></div>`:""}
+ ${studio&&c.liveMic?micControls:""}
  </div>
  ${studio?(c.liveMic?"":"<small>Animated independently of sound</small>"):"<small>Reacts to sound near the Pixoo</small>"}
  ${gallery?`<div class=effects>${gallery}</div>`:""}
@@ -904,7 +907,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         o.code = t.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
         t.value = o.code;
       }
-      if (["family","liveMic","motion","schedule","continuous","animate","engine","music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
+      if (["family","liveMic","motion","schedule","continuous","engine","music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
       this.dirty();
     };
     this.handlefocusin = (e) => {
@@ -972,16 +975,15 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
     try {
       if(a==="resetColors")delete c.palettes[i];
       if(a==="toggleMic"){
-        const status=this.$("effectStatus");
-        status.textContent="";
+        this.micUI("micStatus","textContent","");
         if(this.mic)this.stopMic();
-        else try{await this.startMic()}catch(e){status.textContent=e.message||"Microphone unavailable"}
+        else try{await this.startMic()}catch(e){this.micUI("micStatus","textContent",e.message||"Microphone unavailable")}
         return;
       }
       if(a==="pickEffect")c[c.family==="Studio"?"motion":"visual"]=i;
       if(a==="removePhoto")delete c.effectPhotos[c.visual];
       if(a==="testMotion"){
-        await this.call("test_effect",{engine:"Playback",motion:l[i].motion,palettes:c.palettes});
+        await this.call("test_effect",{engine:"Playback",liveMic:l[i].liveMic,motion:l[i].motion,palettes:c.palettes});
         const feedback=this.$("motionStatus"+i);
         if(feedback)feedback.textContent="Test queued";
         return;

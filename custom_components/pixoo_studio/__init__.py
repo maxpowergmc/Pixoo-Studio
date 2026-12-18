@@ -13,7 +13,7 @@ from homeassistant.core import callback
 from homeassistant.util import slugify
 from .local import local_weather
 from .speed import UNITS, rate, readout
-from .effects import EFFECTS, motion_frame
+from .effects import EFFECTS, KITT, motion_frame
 from .display import (
     clean,
     frame,
@@ -192,11 +192,25 @@ def playing(hass, c):
     return False
 
 
+def migrate_effects(c):
+    c["effectCount"] = 12
+    c["visual"] = c.get("visual", 2) % 12
+    for slot in c.get("slots", []):
+        if slot.get("kind") == "Sound level" and type(slot.get("effect")) is int:
+            slot["effect"] %= 12
+
+
 def validate_effect(c):
     require(c.get("engine", "Mic") in ("Mic", "Playback"), "Choose a visualizer mode")
     require(number(c.get("motion", 0), 0, len(EFFECTS) - 1), "Choose a playback effect")
     count = c.get("effectCount", 12)
-    require(number(count, 1, 256), "Check the number of microphone effects")
+    require(count == 12, "Reload the panel for the 12 microphone effects")
+    palettes = c.get("palettes", {})
+    require(isinstance(palettes, dict) and all(
+        key in {str(i) for i in range(len(EFFECTS))}
+        and isinstance(colors, list) and len(colors) == 3
+        and all(isinstance(v, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", v) for v in colors)
+        for key, colors in palettes.items()), "Check animation colors")
     require(number(c.get("visual", 2), 0, count - 1), "Choose an effect from the gallery")
 
 
@@ -306,7 +320,7 @@ def validate(hass, c):
             require(number(s.get("offMinutes"), 0, 1440), "Display off requires 0–1440 minutes")
             continue
         require(
-            s["kind"] in ["Clock", "World clock", "Entities", "Transfer speed", "Sound level", "Countdown", "Weather"]
+            s["kind"] in ["Clock", "World clock", "Entities", "Transfer speed", "Sound level", "Effect", "Countdown", "Weather"]
             and s["style"] in ["Default", "Fixed", "Scroll"]
             and number(s["duration"], 1, 600),
             "Check slot type and duration (1–600 seconds)",
@@ -331,6 +345,8 @@ def validate(hass, c):
                         require(s.get("fallback","skip") in cities|{"home","ip","skip"},"Choose a backup location")
             if s["kind"] == "World clock":
                 require(s["place"] in cities, "Choose a city for the world clock")
+        if s["kind"] == "Effect":
+            require(number(s.get("motion"), 0, len(EFFECTS)-1), "Choose an effect")
         if s["kind"] == "Sound level":
             validate_sound_schedule(s)
             require(isinstance(s.get("animate"), bool), "Check sound animation")
@@ -747,6 +763,22 @@ class Studio:
         await self.send("raw", raw=packet)
         return rule["duration"]
 
+    async def play_motion(self, effect, duration, config):
+        colors = config.get("palettes", {}).get(str(effect))
+        fps = 8 if effect == KITT else 5
+        start = time.monotonic()
+        end = start + duration
+        tick = 0
+        while not self.wake.is_set() and time.monotonic() < end:
+            await self.send("raw", raw=motion_frame(effect, tick, colors))
+            deadline = min(end, start + (tick + 1) / fps)
+            try:
+                await self.wait(max(0, deadline - time.monotonic()))
+            except TimeoutError:
+                pass
+            tick = max(tick + 1, int((time.monotonic() - start) * fps))
+        return .01
+
     async def visualize(self, c):
         self.music_due = False
         self.visualizing = True
@@ -754,16 +786,7 @@ class Studio:
         if c.get("engine") == "Playback":
             effect = c.get("motion", 0)
             self.status = "Playback · " + EFFECTS[effect][0]
-            start = time.monotonic()
-            end = start + c.get("musicSeconds", 20)
-            while not self.wake.is_set() and time.monotonic() < end:
-                tick = int((time.monotonic() - start) * 5)
-                await self.send("raw", raw=motion_frame(effect, tick))
-                try:
-                    await self.wait(min(.2, max(0, end - time.monotonic())))
-                except TimeoutError:
-                    pass
-            return .01
+            return await self.play_motion(effect, c.get("musicSeconds", 20), c)
         try:
             await self.send("visualization", number=c.get("visual", 2))
         except Exception:
@@ -876,6 +899,9 @@ class Studio:
             style = c["style"] if s["style"] == "Default" else s["style"]
             duration = s["duration"]
             self.status = f"Slot {idx+1} · {kind}"
+            if kind == "Effect":
+                self.status += " · " + EFFECTS[s["motion"]][0]
+                return await self.play_motion(s["motion"], duration, c)
             if kind == "Sound level":
                 return await self.show_sound(c, s, windows.get(idx))
             if kind == "Transfer speed":
@@ -1069,7 +1095,7 @@ async def manage(hass, connection, msg):
             require(studio.c["active"] and not studio.c.get("sleeping"), "Use Save & resume first")
             validate_effect(payload)
             studio.effect_test = dict(engine=payload.get("engine", "Mic"), visual=payload.get("visual", 2),
-                                      motion=payload.get("motion", 0), musicSeconds=5)
+                                      motion=payload.get("motion", 0), palettes=payload.get("palettes", {}), musicSeconds=5)
             studio.wake.set()
             result = True
         elif op == "test_notice":
@@ -1165,7 +1191,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.6.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.7.0"
 
 
 async def async_setup(hass, config):
@@ -1192,6 +1218,7 @@ async def async_setup_entry(hass, entry):
         studio.c["effectCount"] = 12
         if not number(studio.c.get("visual", 2), 0, 11):
             studio.c["visual"] = 0
+    migrate_effects(studio.c)
     available = devices(hass)
     if not studio.c.get("displayId") and len(available)==1:
         studio.c["displayId"] = next(iter(available))

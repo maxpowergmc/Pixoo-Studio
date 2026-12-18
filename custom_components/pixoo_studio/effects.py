@@ -8,13 +8,41 @@ EFFECTS = (
     ("Orbit", "ff347d ff7e32 ffed84"),
     ("Rain", "104bac 00e69d c8ffdc"),
     ("Pulse", "6e30f7 f53dca ffd7fc"),
+    ("K.I.T.T.", "380303 ff1006 ffa12e"),
+)
+
+KITT = 6
+# Eight samples per second. Short attacks, decays and gaps suggest syllables.
+SPEECH = (
+    4, 3, 1, 2, 5, 4, 2, 0, 0, 3, 2, 4, 3, 1, 0, 0,
+    0, 2, 4, 2, 1, 3, 5, 3, 2, 0, 2, 3, 1, 0, 0, 0,
+    1, 4, 3, 5, 4, 2, 0, 3, 2, 1, 0, 0, 0, 0, 1, 3,
 )
 
 
-def motion_frame(index, tick):
+def voice_panel(grid, tick):
+    level = SPEECH[tick % len(SPEECH)]
+    for y, color in ((2, 3), (5, 3), (10, 2), (13, 2)):
+        for row in grid[y:y+2]:
+            row[0] = row[15] = color
+    for y, color in ((11, 1), (13, 3), (15, 1)):
+        grid[y][5:11] = [color] * 6
+    # Mirror each pair about the horizontal midline of the voice display.
+    for distance in range(5):
+        for y in (4 - distance, 5 + distance):
+            grid[y][6:10] = [2 if distance < level else 1] * 4
+            if distance < 3:
+                color = 2 if distance < level - 2 else 1
+                grid[y][2:5] = grid[y][11:14] = [color] * 3
+
+
+def motion_frame(index, tick, colors=None):
     """Independent pixel motion, driven only by the local clock."""
-    palette = [[0, 0, 0]] + [list(bytes.fromhex(c)) for c in EFFECTS[index][1].split()]
+    palette = [list(bytes.fromhex(c.lstrip("#"))) for c in (colors or EFFECTS[index][1].split())]
     grid = [[0] * 16 for _ in range(16)]
+    if index == KITT:
+        voice_panel(grid, tick)
+        return pixels(grid, palette)
     t = tick * 0.39
     for x in range(16):
         level = round(8 + 4 * math.sin(x * 1.3 + t) + 3 * math.cos(.6 * x - t * 1.8))

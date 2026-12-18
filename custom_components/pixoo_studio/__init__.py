@@ -12,6 +12,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.core import callback
 from homeassistant.util import slugify
 from .local import local_weather
+from .speed import UNITS, rate, readout
 from .effects import EFFECTS, motion_frame
 from .display import (
     clean,
@@ -172,6 +173,8 @@ def in_rotation(rule, value, received):
 def playing(hass, c):
     if not c.get("music") or c["mode"] != "Rotation":
         return False
+    if c.get("engine", "Mic") == "Mic":
+        return True
     for entity_id in c.get("players", []):
         player = hass.states.get(entity_id)
         if not player or player.state != "playing":
@@ -192,7 +195,9 @@ def playing(hass, c):
 def validate_effect(c):
     require(c.get("engine", "Mic") in ("Mic", "Playback"), "Choose a visualizer mode")
     require(number(c.get("motion", 0), 0, len(EFFECTS) - 1), "Choose a playback effect")
-    require(number(c.get("visual", 2), 0, 255), "Choose an effect number from 0 to 255")
+    count = c.get("effectCount", 12)
+    require(number(count, 1, 256), "Check the number of microphone effects")
+    require(number(c.get("visual", 2), 0, count - 1), "Choose an effect from the gallery")
 
 
 def validate(hass, c):
@@ -205,7 +210,7 @@ def validate(hass, c):
     players = c.get("players", [])
     require(isinstance(players, list) and all(isinstance(x, str) and
             re.fullmatch(r"media_player[.][a-z0-9_]+", x) for x in players), "Check music players")
-    require(not c.get("music") or players, "Select a media player")
+    require(not c.get("music") or c.get("engine", "Mic") == "Mic" or players, "Select a media player")
     require(number(c.get("musicSeconds", 20), 1, 86400), "Visualizer duration must be 1–86400 seconds")
     require(c.get("interval", "Slot") in ("Slot", "Cycle"), "Choose a visualizer interval")
     for option in ("music", "musicOnly"):
@@ -251,7 +256,7 @@ def validate(hass, c):
             require(number(s.get("offMinutes"), 0, 1440), "Display off requires 0–1440 minutes")
             continue
         require(
-            s["kind"] in ["Clock", "World clock", "Entities", "Countdown", "Weather"]
+            s["kind"] in ["Clock", "World clock", "Entities", "Transfer speed", "Countdown", "Weather"]
             and s["style"] in ["Default", "Fixed", "Scroll"]
             and number(s["duration"], 1, 600),
             "Check slot type and duration (1–600 seconds)",
@@ -276,6 +281,10 @@ def validate(hass, c):
                         require(s.get("fallback","skip") in cities|{"home","ip","skip"},"Choose a backup location")
             if s["kind"] == "World clock":
                 require(s["place"] in cities, "Choose a city for the world clock")
+        if s["kind"] == "Transfer speed":
+            require(s.get("unit") in UNITS, "Choose a transfer speed unit")
+            require(isinstance(s.get("hideIdle", True), bool), "Check idle setting")
+            require(re.fullmatch(r"sensor[.][a-z0-9_]+", s.get("a", "")), "Choose a speed sensor")
         if s["kind"] == "Entities":
             require(s["a"], "Choose a primary entity")
             for k in ("a", "b"):
@@ -602,6 +611,27 @@ class Studio:
             except TimeoutError:
                 pass
 
+    async def show_rate(self, slot, style, value):
+        end = time.monotonic() + slot["duration"]
+        previous = None
+        while not self.wake.is_set() and value is not None:
+            packet, text = readout(value, slot["unit"])
+            if text != previous:
+                if style == "Fixed":
+                    await self.send("raw", raw=packet)
+                else:
+                    await self.send("text", text=text, foreground_color=[0,225,255], background_color=[0,0,0])
+                previous = text
+            remaining = end - time.monotonic()
+            if remaining <= 1 or style == "Scroll":
+                return max(.01, remaining)
+            try:
+                await self.wait(1)
+            except TimeoutError:
+                pass
+            value = rate(self.h.states.get(slot["a"]), slot)
+        return .01
+
     async def show_notice(self, c, key, rule, entity):
         self.last_notice = key
         self.status = "Test notification" if key == -1 else f"Notification {key+1}"
@@ -721,11 +751,17 @@ class Studio:
                 or (isclock and c["mode"] == "Data only")
             ):
                 continue
+            if kind == "Transfer speed":
+                value = rate(self.h.states.get(s["a"]), s)
+                if value is None:
+                    continue
             self.music_due = True
             self.last_notice = None
             style = c["style"] if s["style"] == "Default" else s["style"]
             duration = s["duration"]
             self.status = f"Slot {idx+1} · {kind}"
+            if kind == "Transfer speed":
+                return await self.show_rate(s, style, value)
             if isclock:
                 city = (
                     next((x for x in c["cities"] if x["id"] == s.get("place")), None)
@@ -1004,7 +1040,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.3.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.4.0"
 
 
 async def async_setup(hass, config):
@@ -1024,6 +1060,13 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     studio = Studio(hass)
     studio.c = await studio.store.async_load() or DEFAULT.copy()
+    # Do not silently enable a continuously scheduled mic on upgrade.
+    if "effectCount" not in studio.c:
+        if studio.c.get("engine", "Mic") == "Mic":
+            studio.c["music"] = False
+        studio.c["effectCount"] = 12
+        if not number(studio.c.get("visual", 2), 0, 11):
+            studio.c["visual"] = 0
     available = devices(hass)
     if not studio.c.get("displayId") and len(available)==1:
         studio.c["displayId"] = next(iter(available))
@@ -1052,7 +1095,7 @@ async def async_setup_entry(hass, entry):
         ids = set(alerts(studio.c)) if studio.c["alerts"] else set()
         sources = {r["source"] for r in studio.c.get("notifications", []) if r["enabled"]}
 
-        players = set(studio.c.get("players", [])) if studio.c.get("music") else set()
+        players = set(studio.c.get("players", [])) if studio.c.get("music") and studio.c.get("engine") == "Playback" else set()
         was_playing = playing(hass, studio.c)
 
         @callback

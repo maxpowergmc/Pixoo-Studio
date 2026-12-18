@@ -1,3 +1,8 @@
+# 1.9.1
+
+- Use the built-in Pixoo microphone directly in an Effect slot with any of 12 native presets.
+- Preserve existing Studio animation slots and keep microphone sources separate.
+
 # 1.9.0
 
 - Add optional panel microphone input to individual Effect slots.

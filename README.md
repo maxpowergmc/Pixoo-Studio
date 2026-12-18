@@ -142,11 +142,13 @@ The display uses `divoom.off` and stays asleep across saves and Home Assistant r
 
 ## Standalone effects
 
-Choose **Rotation → + Add slot → Type → Effect**, select a design and set **Seconds per slot**. Use **Test on Pixoo · 5s** to preview it, then **Save & apply**. All seven animations work without a player.
+Choose **Rotation → + Add slot → Type → Effect**. New slots default to **Effect source → Pixoo microphone**. Choose **Microphone effect** 1–12 and set **Seconds per slot**. The built-in microphone reacts to nearby sound and continues working with the panel closed. Music visualizer can stay disabled.
+
+Choose **Studio animations** for K.I.T.T. and the other custom designs. Existing slots keep their previous source. The Pixoo microphone cannot drive Studio animations through the current Bluetooth integration. Use **Test on Pixoo · 5s** to preview it, then **Save & apply**. All seven animations work without a player.
 
 ![K.I.T.T. animated voice panel](pixoo-kitt.gif)
 
-**K.I.T.T.** lights the red horizontal segments from the middle outwards. The outer columns mirror each other at a lower level. The indicator lights stay fixed. By default the rhythm is simulated. To use live sound, turn on **Use panel microphone** in the Effect slot and press **Start microphone**. This works independently of Music visualizer. All live slots share one microphone session and skip their turn when the panel microphone is off. The same effect is available under **Music visualizer → Studio animations**. Bluetooth throughput can affect frame rate.
+**K.I.T.T.** lights the red horizontal segments from the middle outwards. The outer columns mirror each other at a lower level. The indicator lights stay fixed. By default the rhythm is simulated. To use live sound, turn on **Use panel microphone** in the Effect slot and press **Start microphone**. This works independently of Music visualizer. All live slots share one microphone session and skip their turn when the panel microphone is off. The same effect is available under **Music visualizer → Playback animation**. Bluetooth throughput can affect frame rate.
 
 ## Sound level
 

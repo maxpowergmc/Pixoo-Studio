@@ -256,7 +256,7 @@ def validate(hass, c):
             require(number(s.get("offMinutes"), 0, 1440), "Display off requires 0–1440 minutes")
             continue
         require(
-            s["kind"] in ["Clock", "World clock", "Entities", "Transfer speed", "Countdown", "Weather"]
+            s["kind"] in ["Clock", "World clock", "Entities", "Transfer speed", "Sound level", "Countdown", "Weather"]
             and s["style"] in ["Default", "Fixed", "Scroll"]
             and number(s["duration"], 1, 600),
             "Check slot type and duration (1–600 seconds)",
@@ -281,6 +281,10 @@ def validate(hass, c):
                         require(s.get("fallback","skip") in cities|{"home","ip","skip"},"Choose a backup location")
             if s["kind"] == "World clock":
                 require(s["place"] in cities, "Choose a city for the world clock")
+        if s["kind"] == "Sound level":
+            require(isinstance(s.get("animate"), bool), "Check sound animation")
+            if s["animate"]:
+                require(number(s.get("effect"), 0, c.get("effectCount", 12)-1), "Choose a sound effect")
         if s["kind"] == "Transfer speed":
             require(s.get("unit") in UNITS, "Choose a transfer speed unit")
             require(isinstance(s.get("hideIdle", True), bool), "Check idle setting")
@@ -510,7 +514,7 @@ class Studio:
         return (rows, " / ".join(words)) if words else None
 
     async def send(self, mode, **kw):
-        device = target(self.h, self.c)
+        device = kw.pop("device", None) or target(self.h, self.c)
         try:
             await self.h.services.async_call(
                 "divoom", mode, {"device": device, **kw}, blocking=True
@@ -610,6 +614,25 @@ class Studio:
                 await self.wait(min(0.2, remaining))
             except TimeoutError:
                 pass
+
+    async def show_sound(self, c, slot):
+        duration = slot["duration"]
+        # Keep the original display target even if settings change mid-slot.
+        device = target(self.h, c)
+        end = time.monotonic() + duration
+        tail = min(3, duration / 3) if slot["animate"] else 0
+        try:
+            await self.send("noise", value=True, device=device)
+            try:
+                await self.wait(max(0, end - tail - time.monotonic()))
+            except TimeoutError:
+                pass
+        finally:
+            await self.send("noise", value=False, device=device)
+        if tail and not self.wake.is_set() and self.c is c and time.monotonic() < end:
+            await self.send("visualization", number=slot["effect"], device=device)
+            return max(.01, end - time.monotonic())
+        return .01
 
     async def show_rate(self, slot, style, value):
         end = time.monotonic() + slot["duration"]
@@ -760,6 +783,8 @@ class Studio:
             style = c["style"] if s["style"] == "Default" else s["style"]
             duration = s["duration"]
             self.status = f"Slot {idx+1} · {kind}"
+            if kind == "Sound level":
+                return await self.show_sound(c, s)
             if kind == "Transfer speed":
                 return await self.show_rate(s, style, value)
             if isclock:
@@ -1040,7 +1065,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.4.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.5.0"
 
 
 async def async_setup(hass, config):

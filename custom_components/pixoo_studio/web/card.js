@@ -199,7 +199,7 @@ function pixelDesigner(root, image, countdownColor, apply, notice=null) {
   d.showModal();
 }
 
-async function resizeImage(file, topLeft=false) {
+async function resizeImage(file, topLeft=false, height=10) {
   if (
     !file ||
     !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
@@ -209,23 +209,23 @@ async function resizeImage(file, topLeft=false) {
   const bitmap = await createImageBitmap(file);
   const canvas = document.createElement("canvas");
   canvas.width = 16;
-  canvas.height = 10;
+  canvas.height = height;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "black";
-  ctx.fillRect(0, 0, 16, 10);
+  ctx.fillRect(0, 0, 16, height);
   ctx.imageSmoothingQuality = "high";
-  const scale = Math.min(16 / bitmap.width, 10 / bitmap.height),
+  const scale = Math.min(16 / bitmap.width, height / bitmap.height),
     w = Math.max(1, Math.round(bitmap.width * scale)),
     h = Math.max(1, Math.round(bitmap.height * scale));
   ctx.drawImage(
     bitmap,
     topLeft ? 0 : Math.floor((16 - w) / 2),
-    topLeft ? 0 : Math.floor((10 - h) / 2),
+    topLeft ? 0 : Math.floor((height - h) / 2),
     w,
     h,
   );
   bitmap.close();
-  return Array.from(ctx.getImageData(0, 0, 16, 10).data)
+  return Array.from(ctx.getImageData(0, 0, 16, height).data)
     .filter((_, i) => i % 4 !== 3)
     .map((n) => n.toString(16).padStart(2, "0"))
     .join("");
@@ -243,7 +243,15 @@ const clock = () => ({
   style: "Default",
 });
 const kinds = ["Clock", "World clock", "Weather", "Countdown", "Entities", ["Power off","Display off"]];
+const musicSamples=[["Levels", "000000 00df91 ffc133 ff4058", "0000000000000000000000000003000003000000000300000300000000330000030000000033000022200000002200002220000000222000222000200022200022200022002220021110001101111001111001110111100111110111111110011111011111111111111101111111111111111111111111111111111111111111"], ["Mirror", "000000 00deff 7764ff ff48bb", "0000000000000000030000000003000003000000003300003330000000333000222000220022200222200222022220021111011111111111111111111111111111111111111111111111011111111111222002220222200222200022002220023330000000333000030000000033000003000000000300000000000000000000"], ["Wave", "000000 1666ff 12dbfc eaffff", "0000000000000000000000000100000000000000121000000000000023200000000000013230000000000012213000000000012310110000000112320002000110023331000300023113321000021003323321000001201213311000000031210220000000003230011000000000133000000000000003100000000000000100"], ["Orbit", "000000 ff347d ff7e32 ffed84", "0000000000000000000000001100000000003000111200000003300011122000003333000122220000223000000233000222200000033330022200000000333001110000000000000111100000000000001100000001000000000030021111000000033322211000000003332221000000000033220000000000000000000000"], ["Rain", "000000 104bac 00e69d c8ffdc", "3011012100000002001101210000000200210221000000020122023100000103012202020000010001320302010011000103100201101100020010030110121002001000011012100200100002102210030020001220231000002000122020200000200013203020000030001031002010000000200100301000000020010000"], ["Pulse", "000000 6e30f7 f53dca ffd7fc", "0003322222233000003221111112230003221100001122303221000000001223321000333300012321100322223001122100322112230012210032100123001221003210012300122100322112230012211003222230011232100033330001233221000000001223032211000011223000322111111223000003322222233000"]];
 const css = `
+.effects{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:12px 0}
+.effects button{display:grid;justify-items:center;gap:7px;min-width:0}
+.effects button[aria-pressed=true]{border-color:#21b89d;box-shadow:inset 0 0 0 1px #21b89d;background:#21b89d18}
+.effects canvas{width:80px;height:80px;image-rendering:pixelated;border-radius:4px}
+.effect-tools{margin:12px 0}
+.effect-tools .upload{position:relative;overflow:hidden;padding:10px;border:1px solid var(--line);border-radius:9px}
+
 .pixel-editor{background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:16px;width:min(680px,96vw);padding:16px;max-height:92dvh;overflow:auto}
 .pixel-editor::backdrop{background:#010710bc}
 .pixel-editor .bar+.bar{margin-top:12px}
@@ -367,6 +375,12 @@ class PixooStudio extends HTMLElement {
     c.players ??= [];
     c.musicSeconds ??= 20;
     c.visual ??= 2;
+    c.engine ??= "Mic";
+    c.motion ??= 0;
+    c.effectPhotos ??= {};
+    const remote=c.engine==="Playback";
+    const choices=remote?musicSamples.map((x,i)=>[i,x[0]]):Object.keys(c.effectPhotos).map(id=>[+id,"Effect "+id]);
+    const gallery=choices.map(([i,title])=>`<button data-action="pickEffect" data-index="${i}" aria-pressed="${i===(remote?c.motion:c.visual)}"><canvas width="16" height="16" data-effect="${i}"></canvas>${remote?(i+1)+" · ":""}${esc(title)}</button>`).join("");
     c.interval ??= "Slot";
     c.musicOnly ??= true;
     const playerIds=[...new Set([...c.players,...Object.keys(this.h.states).filter(id=>id.startsWith("media_player."))])];
@@ -579,15 +593,29 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
  <label class=wide>Add player<select data-player><option value="">Select a media player…</option>${playerOptions}</select></label>
  ${g("musicSeconds","Duration (seconds)",null,"number","min=1 max=86400")}
  ${g("interval","Show visualizer",[["Slot","Between slots"],["Cycle","Between full rotations"]])}
- ${g("visual","Effect number",null,"number","min=0 max=255")}</div>
+ ${g("engine","Visualizer mode",[["Playback","Playback animation"],["Mic","Pixoo microphone"]])}
+ ${remote?"":g("visual","Effect number",null,"number","min=0 max=255")}</div>
+ ${gallery?`<div class=effects>${gallery}</div>`:""}
+ <div class="bar effect-tools">${btn("testEffect","Test on Pixoo · 5s")}
+ ${remote?"":`<label class=upload>Attach preview<input type=file data-effect-photo accept="image/png,image/jpeg,image/webp"></label>
+ ${btn("removePhoto","Remove preview")}`}
+ <small id=effectStatus role=status></small></div>
  ${c.players.map((id,j)=>`<div class="bar entity"><span class=grow>${esc(playerName(id))} <small>${esc(id)}</small></span>${btn("removePlayer","Remove",j,"bad")}</div>`).join("")}
- <div class=bar style="margin-top:12px">${g("musicOnly","Music only",null,"checkbox")}<small>Rotation mode · Pixoo reacts to room sound.</small></div>`:""}</section>
+ <div class=bar style="margin-top:12px">${g("musicOnly","Music only",null,"checkbox")}<small>${remote?"Playback triggers motion · No audio analysis":"Room sound · Attach a square photo per effect number"}</small></div>`:""}</section>
  <section><div class=bar><h3 class=grow>Notifications · ${c.notifications.length}</h3>
  ${btn("addNotice","+ Add notification","","good")}</div>
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.2.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.3.0 · Changes apply after saving.</small></footer></main>`;
+    for(const canvas of r.querySelectorAll("canvas[data-effect]")){
+      const id=+canvas.dataset.effect, ctx=canvas.getContext("2d");
+      const colors=remote?musicSamples[id][1].split(" "):null;
+      for(let j=0;j<256;j++){
+        ctx.fillStyle="#"+(remote?colors[musicSamples[id][2][j]]:c.effectPhotos[id].slice(j*6,j*6+6));
+        ctx.fillRect(j%16,Math.floor(j/16),1,1);
+      }
+    }
     for(const canvas of r.querySelectorAll("canvas[data-notice]"))
       paintNotice(canvas,c.notifications[+canvas.dataset.notice],this.h.states);
     this.paintFaces=()=>{
@@ -626,6 +654,15 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           .replace(/[^A-Z0-9]/g, "");
         t.value = c.cities[+t.dataset.city].code;
         this.dirty();
+        return;
+      }
+      if(t.dataset.effectPhoto!==undefined){
+        const id=c.visual;
+        try{
+          if(!Number.isInteger(id)||id<0||id>255)throw Error("Choose an effect number");
+          c.effectPhotos[id]=await resizeImage(t.files[0],false,16);
+          this.render();this.dirty();
+        }catch(error){this.$("effectStatus").textContent=error.message}
         return;
       }
       if (t.dataset.noticeUpload !== undefined) {
@@ -708,7 +745,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         o.code = t.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
         t.value = o.code;
       }
-      if (["music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
+      if (["engine","music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
       this.dirty();
     };
     this.handlefocusin = (e) => {
@@ -771,6 +808,15 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
     const c = this.c,
       l = c.slots;
     try {
+      if(a==="pickEffect")c[c.engine==="Playback"?"motion":"visual"]=i;
+      if(a==="removePhoto")delete c.effectPhotos[c.visual];
+      if(a==="testEffect"){
+        const {engine,visual,motion}=c;
+        await this.call("test_effect",{engine,visual,motion});
+        const feedback=this.$("effectStatus");
+        if(feedback)feedback.textContent="Test queued";
+        return;
+      }
       if (a === "testNotice") {
         const payload=settingsAt(c,i);
         const unknown=e=>e?.code==="unknown_command" || /unknown command/i.test(e?.message || String(e));

@@ -364,6 +364,16 @@ class PixooStudio extends HTMLElement {
       c = this.c,
       opened = r.querySelector("details:not([data-gallery]):not(#sources)[open]") != null;
     c.notifications ??= [];
+    c.players ??= [];
+    c.musicSeconds ??= 20;
+    c.visual ??= 2;
+    c.interval ??= "Slot";
+    c.musicOnly ??= true;
+    const playerIds=[...new Set([...c.players,...Object.keys(this.h.states).filter(id=>id.startsWith("media_player."))])];
+    const playerName=id=>this.h.states[id]?.attributes?.friendly_name || id;
+    playerIds.sort((a,b)=>playerName(a).localeCompare(playerName(b)));
+    const playerOptions=playerIds.filter(id=>!c.players.includes(id)).map(id=>
+      `<option value="${esc(id)}">${esc(playerName(id))} · ${esc(id)}</option>`).join("");
     const field = (i, k, t, options, type = "text", extra = "") => {
       let o = settingsAt(c,i),
         val = k === "countdownColor" ? countdownShade(o, c) : o[k] ?? "",
@@ -385,6 +395,10 @@ class PixooStudio extends HTMLElement {
     const picker = (i, k, title) =>
       `<div class="wide entity"><label>${title}<input autocomplete="off" data-search="${k}" data-i="${i}" placeholder="Search name or entity ID" value="${esc(settingsAt(c,i)[k])}"></label><div class="results" id="${k}${i}"></div></div>`;
     const notice = (n,index) => {
+      n.repeat ??= "Auto";
+      n.minutes ??= 15;
+      const auto=n.trigger==="On"?"While on":n.trigger==="Equals"?"While matched":
+        n.trigger==="Increase" && n.counter?"Above zero":"After trigger";
       const i=-2-index, f=(...args)=>field(i,...args);
       return `<section class="notice ${n.enabled?"":"muted"}">
         <div class=bar><span class=n>${index+1}</span>${f("enabled","Enabled",null,"checkbox")}
@@ -394,7 +408,9 @@ class PixooStudio extends HTMLElement {
         ${f("trigger","Trigger",[["Increase","Value increases"],["Decrease","Value decreases"],["On","Turns on"],["Change","State changes"],["Equals","Changes to…"]])}
         ${n.trigger==="Equals"?f("match","Target state",null,"text",'placeholder="e.g. idle"'):""}
         ${f("duration","Duration (seconds)",null,"number","min=1 max=600")}
-        ${f("style","Display style",["Default","Fixed","Scroll"])}</div>
+        ${f("style","Display style",["Default","Fixed","Scroll"])}
+        ${f("repeat","In rotation",[["Auto","Auto · "+auto],["Positive","Above zero"],["Recent","After trigger"],["Always","Always"],["Off","Off"]])}
+        ${n.repeat==="Recent" || (n.repeat==="Auto" && auto==="After trigger")?f("minutes","Repeat for (min)",null,"number","min=1 max=1440"):""}</div>
         <div class=options>
         ${f("priority","Interrupt rotation",null,"checkbox")}
         ${f("counter","Show counter",null,"checkbox")}
@@ -558,12 +574,20 @@ ${g("fixedBrightness","Fixed brightness %",null,"number","min=0 max=100")}
 ${g("changeAfter","Change after (minutes)",null,"number","min=0 max=1440")}
 ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
 <small class="wide">Set fixed brightness to 0 for the day/night schedule. Set minutes to 0 to disable the timed change. Saving, powering on or restarting Home Assistant resets timers.</small>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
+ <section><div class=bar><h3 class=grow>Music visualizer</h3>${g("music","Enabled",null,"checkbox")}</div>
+ ${c.music?`<div class=grid>
+ <label class=wide>Add player<select data-player><option value="">Select a media player…</option>${playerOptions}</select></label>
+ ${g("musicSeconds","Duration (seconds)",null,"number","min=1 max=86400")}
+ ${g("interval","Show visualizer",[["Slot","Between slots"],["Cycle","Between full rotations"]])}
+ ${g("visual","Effect number",null,"number","min=0 max=255")}</div>
+ ${c.players.map((id,j)=>`<div class="bar entity"><span class=grow>${esc(playerName(id))} <small>${esc(id)}</small></span>${btn("removePlayer","Remove",j,"bad")}</div>`).join("")}
+ <div class=bar style="margin-top:12px">${g("musicOnly","Music only",null,"checkbox")}<small>Rotation mode · Pixoo reacts to room sound.</small></div>`:""}</section>
  <section><div class=bar><h3 class=grow>Notifications · ${c.notifications.length}</h3>
  ${btn("addNotice","+ Add notification","","good")}</div>
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.1.1 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.2.0 · Changes apply after saving.</small></footer></main>`;
     for(const canvas of r.querySelectorAll("canvas[data-notice]"))
       paintNotice(canvas,c.notifications[+canvas.dataset.notice],this.h.states);
     this.paintFaces=()=>{
@@ -629,6 +653,10 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         this.results(t);
         return;
       }
+      if(t.dataset.player!==undefined){
+        if(t.value && !c.players.includes(t.value))c.players.push(t.value);
+        this.render();this.dirty();return;
+      }
       if (!k) return;
       if(k==="design"){this.selectFace(i,+t.value);return}
       let o = settingsAt(c,i);
@@ -643,7 +671,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           o.image=o.icon==="Custom"?o.custom:noticeBitmap(o.icon);
           o.tint=false;
         }
-        if(["icon","tint","trigger","quiet","counter"].includes(k))this.render();
+        if(["icon","tint","trigger","quiet","counter","repeat"].includes(k))this.render();
         else paintNotice(r.querySelector('canvas[data-notice="'+(-i-2)+'"]'),o,this.h.states);
         this.dirty();
         return;
@@ -680,7 +708,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         o.code = t.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
         t.value = o.code;
       }
-      if (["colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
+      if (["music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
       this.dirty();
     };
     this.handlefocusin = (e) => {
@@ -772,6 +800,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           this.render();this.dirty();
         },n);
       }
+      if (a === "removePlayer") c.players.splice(i,1);
       if (a === "addNotice") c.notifications.push(newNotice());
       if (a === "deleteNotice") c.notifications.splice(-i-2,1);
       if (a === "reconnect") {

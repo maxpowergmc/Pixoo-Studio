@@ -571,6 +571,26 @@ class PixooStudio extends HTMLElement {
       }
       if (s.kind === "Sound level"){
         s.animate ??= false;
+        s.schedule ??= "Always";
+        s.continuous ??= false;
+        body+=f("schedule","Schedule",[["Always","Every rotation"],["Daily","Daily"],["Timer","Timer"]]);
+        if(s.schedule!=="Always"){
+          const daily=s.schedule==="Daily";
+          s.limitMinutes ??= daily?0:15;
+          if(daily){
+            s.soundStart ??= "08:00";
+            s.soundEnd ??= "20:00";
+            body+=f("soundStart","Start",null,"time")+f("soundEnd","End (optional)",null,"time");
+          }
+          body+=f("limitMinutes",daily?"Stop after (min) · 0 = off":"Run for (min)",null,"number",daily?"min=0 max=1440":"min=1 max=1440");
+          body+=f("continuous","Continuous",null,"checkbox");
+          const zone=this.h.config.time_zone;
+          if(daily)body+=`<small>Daily · ${esc(zone)} · Earliest limit wins</small>`;
+          else if(s.timerUntil){
+            const until=new Date(s.timerUntil*1000);
+            body+=`<div class=bar><small>${until.getTime()>Date.now()?"Ends "+esc(until.toLocaleTimeString("en-GB",{timeZone:zone})):"Finished"}</small>${btn("restartSound","Restart on save",i)}</div>`;
+          }else body+="<small>Starts on save</small>";
+        }
         s.effect ??= c.visual;
         if(s.effect>=c.effectCount)s.effect=0;
         body+=f("animate","Follow meter with animation",null,"checkbox");
@@ -591,7 +611,7 @@ class PixooStudio extends HTMLElement {
           f("bLabel", "Second label", null, "text", "maxlength=15");
       if (s.kind !== "Power off" && s.kind!=="Sound level")
         body += f("style", "Display style", ["Default", "Fixed", "Scroll"]);
-      return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${s.kind === "Power off" ? f("offMinutes", "Display off after (minutes)", null, "number", "min=0 max=1440") + '<small class="wide">Screen only. The device stays powered. In Rotation, use 0 to blank the screen after a display slot. A delay starts on the first visit and keeps running across loops. Save & resume restarts rotation.</small>' : f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
+      return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${s.kind === "Power off" ? f("offMinutes", "Display off after (minutes)", null, "number", "min=0 max=1440") + '<small class="wide">Screen only. The device stays powered. In Rotation, use 0 to blank the screen after a display slot. A delay starts on the first visit and keeps running across loops. Save & resume restarts rotation.</small>' : (s.kind==="Sound level" && s.schedule!=="Always" && s.continuous) ? "" : f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
     };
     r.innerHTML = `<style>${css}</style><main><header class="top"><div class=grow><h2>Pixoo Studio</h2><small id=state>16 × 16 · Bluetooth</small></div>${g("active", "Automatic", null, "checkbox")}<button id=save data-action=save class=good>Save</button><button data-action=resume>Save & resume</button><button data-action=reconnect title="Restart the saved rotation without saving edits">Reconnect</button><small id=msg></small></header>
  <section><div class=grid>${g("mode", "Display mode", ["Rotation", "Clock only", "Data only"])}${g("style", "Default style", ["Fixed", "Scroll"])}</div>${g("alerts", "Priority alerts", null, "checkbox")}
@@ -630,7 +650,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.5.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.6.0 · Changes apply after saving.</small></footer></main>`;
     for(const canvas of r.querySelectorAll("canvas[data-effect]")){
       const id=+canvas.dataset.effect, ctx=canvas.getContext("2d");
       const colors=remote?musicSamples[id][1].split(" "):null;
@@ -730,6 +750,14 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           : t.type === "number"
             ? Number(t.value)
             : t.value;
+      if(o.kind==="Sound level"){
+        if(k==="schedule"){
+          o.continuous=t.value==="Timer";
+          if(t.value==="Timer" && !o.limitMinutes)o.limitMinutes=15;
+          delete o.timerUntil;
+        }
+        if(k==="limitMinutes"||k==="enabled")delete o.timerUntil;
+      }
       if(k==="effect")o.effect=Number(t.value);
       if(i < -1){
         if(k==="icon"){
@@ -773,7 +801,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         o.code = t.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
         t.value = o.code;
       }
-      if (["animate","engine","music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
+      if (["schedule","continuous","animate","engine","music","colorMode","kind","place","showCode","seconds","layout","corner","weatherPlace"].includes(k)) this.render();
       this.dirty();
     };
     this.handlefocusin = (e) => {
@@ -909,7 +937,19 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           const copy = JSON.stringify(c),
             saved = await this.call(a, JSON.parse(copy));
           c.rev = saved.rev;
-          if (JSON.stringify({ ...c, rev: saved.rev - 1 }) === copy) {
+          const submitted=JSON.parse(copy);
+          let armed=false;
+          saved.slots?.forEach((slot,index)=>{
+            const live=c.slots[index];
+            if(slot.timerUntil && !submitted.slots[index]?.timerUntil && live?.schedule==="Timer"
+               && !live.timerUntil && live.limitMinutes===slot.limitMinutes){
+              live.timerUntil=slot.timerUntil;
+              submitted.slots[index].timerUntil=slot.timerUntil;
+              armed=true;
+            }
+          });
+          if(armed)this.render();
+          if (JSON.stringify({ ...c, rev: saved.rev - 1 }) === JSON.stringify(submitted)) {
             if (a === "resume") {
               c.active = true;
               this.shadowRoot.querySelector('[data-k="active"]').checked = true;
@@ -989,9 +1029,14 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           throw Error("Change the slots using this city first.");
         c.cities.splice(i, 1);
       }
+      if (a === "restartSound")delete l[i].timerUntil;
       if (a === "add") l.push(clock());
       if (a === "remove" && l.length > 1) l.splice(i, 1);
-      if (a === "copy") l.splice(i + 1, 0, { ...l[i] });
+      if (a === "copy"){
+        const clone={...l[i]};
+        delete clone.timerUntil;
+        l.splice(i+1,0,clone);
+      }
       if (a === "up" || a === "down") {
         let j = i + (a === "up" ? -1 : 1);
         [l[i], l[j]] = [l[j], l[i]];

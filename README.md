@@ -47,7 +47,7 @@ Use **+ Add slot** to start a new item or **Duplicate** to copy one. Move items 
 
 ## Clocks
 
-Choose **Clock** for the Home Assistant time zone or **World clock** for a saved city. Open **Clock layout** or expand **Browse 12 designs** and select a thumbnail. The gallery uses sample values. Choose **Clock color** separately for each slot.
+Choose **Clock** for the Home Assistant time zone or **World clock** for a saved city. Open **Clock layout** or expand **Browse 12 designs** and select a thumbnail. The gallery uses sample values. Under **Clock colors**, choose **Single color** for matching digits or **Separate colors** for hours, minutes and seconds. The separator follows the hour color. Select a layout with seconds to see **Seconds color**. Each slot remembers its choices when you switch modes.
 
 ![Twelve clock designs. The top row shows hours and minutes on one line. The bottom row stacks hours above minutes. Each row has time, time with seconds, weather, weather with seconds, days and days with seconds.](pixoo-clocks.png)
 

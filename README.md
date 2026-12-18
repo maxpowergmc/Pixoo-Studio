@@ -106,6 +106,7 @@ Choose **Countdown**, enter a target date and time in the Home Assistant time zo
 
 - **Fixed** shows a label of up to four characters and the largest remaining unit. A trip with 42 days left can show `TRIP` above `D 42`. The display switches from days to hours, minutes and seconds as the event approaches. A blank label uses the first four characters of the description.
 - **Scroll** shows the event description, up to 80 characters, and the remaining time. It switches to seconds in the final minute.
+- **Pixel designer** opens a 16 × 10 grid. Draw with a finger or mouse, pick colors, fill connected areas, erase or undo strokes. The preview uses a sample countdown. Choose **Use image** and then **Save**. **Edit image** reopens any drawing or uploaded picture. The display reduces the final frame to 16 colors including black and the countdown color.
 - **Countdown image** accepts PNG, JPEG or WebP up to 12 MB. The editor fits the image into 16 × 10 pixels and saves only the small pixel copy. A simple, high-contrast symbol works best. The image replaces the label and forces Fixed mode. Choose **Remove image** to return to text.
 
 At the target time the display shows **DONE**. The slot stays in the rotation until you disable or remove it.

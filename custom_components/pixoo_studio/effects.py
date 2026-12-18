@@ -20,8 +20,8 @@ SPEECH = (
 )
 
 
-def voice_panel(grid, tick):
-    level = SPEECH[tick % len(SPEECH)]
+def voice_panel(grid, tick, sound):
+    level = SPEECH[tick % len(SPEECH)] if sound is None else round(sound * 5)
     for y, color in ((2, 3), (5, 3), (10, 2), (13, 2)):
         for row in grid[y:y+2]:
             row[0] = row[15] = color
@@ -36,16 +36,21 @@ def voice_panel(grid, tick):
                 grid[y][2:5] = grid[y][11:14] = [color] * 3
 
 
-def motion_frame(index, tick, colors=None):
-    """Independent pixel motion, driven only by the local clock."""
+def motion_frame(index, tick, colors=None, sound=None):
+    """Optional normalized sound level controls amplitude. None uses the original animation."""
     palette = [list(bytes.fromhex(c.lstrip("#"))) for c in (colors or EFFECTS[index][1].split())]
     grid = [[0] * 16 for _ in range(16)]
     if index == KITT:
-        voice_panel(grid, tick)
+        voice_panel(grid, tick, sound)
         return pixels(grid, palette)
+    if sound == 0:
+        return pixels(grid, palette)
+    amplitude = 1 if sound is None else sound
     t = tick * 0.39
     for x in range(16):
         level = round(8 + 4 * math.sin(x * 1.3 + t) + 3 * math.cos(.6 * x - t * 1.8))
+        if sound is not None:
+            level = round(amplitude * (8 + level / 2))
         for y in range(16):
             u, v = x - 7.5, y - 7.5
             r = math.hypot(u, v)
@@ -55,14 +60,14 @@ def motion_frame(index, tick, colors=None):
             elif index == 1 and abs(v) < level / 2:
                 color = 1 if abs(v) < 2 else 2 if abs(v) < 4 else 3
             elif index == 2:
-                delta = abs(v - 4 * math.sin(x * .6 + t) - 2 * math.cos(x * .95 - t))
+                delta = abs(v - amplitude * (4 * math.sin(x * .6 + t) + 2 * math.cos(x * .95 - t)))
                 color = 3 if delta < .7 else 2 if delta < 1.5 else 1 if delta < 2.5 else 0
-            elif index == 3 and 3.6 < r < 6.7:
+            elif index == 3 and 3.6 * amplitude < r < 6.7 * amplitude:
                 color = int((math.atan2(v, u) - t) * 1.91 % 4)
-            elif index == 4:
+            elif index == 4 and y >= 16 - round(amplitude * 16):
                 gap = (x * 7 + x * x * 3 + tick * (1 + x % 2) - y) % 21
                 color = 3 if gap == 0 else 2 if gap < 4 else 1 if gap < 8 else 0
-            elif index == 5:
+            elif index == 5 and (sound is None or r <= amplitude * 11):
                 color = int((r - tick * .6) % 5)
                 if color > 3:
                     color = 0

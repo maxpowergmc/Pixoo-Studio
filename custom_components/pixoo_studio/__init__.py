@@ -200,7 +200,14 @@ def migrate_effects(c):
             slot["effect"] %= 12
 
 
+def effect_family(c):
+    # Old configurations coupled the trigger and the renderer.
+    return c.get("family", "Studio" if c.get("engine") == "Playback" else "Native")
+
+
 def validate_effect(c):
+    require(isinstance(c.get("liveMic", False), bool), "Check microphone input")
+    require(effect_family(c) in ("Studio", "Native"), "Choose an effect group")
     require(c.get("engine", "Mic") in ("Mic", "Playback"), "Choose a visualizer mode")
     require(number(c.get("motion", 0), 0, len(EFFECTS) - 1), "Choose a playback effect")
     count = c.get("effectCount", 12)
@@ -443,6 +450,9 @@ class Studio:
         self.visualizing = False
         self.music_failed = False
         self.effect_test = None
+        self.mic_owner = None
+        self.mic_at = 0
+        self.mic_level = 0
         self.protected = False
         self.started = time.monotonic()
         self.off_at = None
@@ -770,14 +780,24 @@ class Studio:
         await self.send("raw", raw=packet)
         return rule["duration"]
 
-    async def play_motion(self, effect, duration, config):
+    def live_level(self):
+        if self.mic_owner is not None and time.monotonic() - self.mic_at < 1.5:
+            return self.mic_level
+        self.mic_owner = None
+        return None
+
+    async def play_motion(self, effect, duration, config, live=False):
         colors = config.get("palettes", {}).get(str(effect))
         fps = 8 if effect == KITT else 5
         start = time.monotonic()
         end = start + duration
         tick = 0
         while not self.wake.is_set() and time.monotonic() < end:
-            await self.send("raw", raw=motion_frame(effect, tick, colors))
+            sound = self.live_level() if live else None
+            if live and sound is None:
+                self.status = "Waiting for panel microphone"
+                return .01
+            await self.send("raw", raw=motion_frame(effect, tick, colors, sound))
             deadline = min(end, start + (tick + 1) / fps)
             try:
                 await self.wait(max(0, deadline - time.monotonic()))
@@ -790,10 +810,10 @@ class Studio:
         self.music_due = False
         self.visualizing = True
         self.last_notice = None
-        if c.get("engine") == "Playback":
+        if effect_family(c) == "Studio":
             effect = c.get("motion", 0)
-            self.status = "Playback · " + EFFECTS[effect][0]
-            return await self.play_motion(effect, c.get("musicSeconds", 20), c)
+            self.status = "Studio · " + EFFECTS[effect][0]
+            return await self.play_motion(effect, c.get("musicSeconds", 20), c, c.get("liveMic", False))
         try:
             await self.send("visualization", number=c.get("visual", 2))
         except Exception:
@@ -853,6 +873,8 @@ class Studio:
         rules = c.get("notifications", []) if c["mode"] == "Rotation" else []
         size = len(slots) + len(rules)
         music = not self.music_failed and playing(self.h, c)
+        if music and effect_family(c) == "Studio" and c.get("liveMic") and self.live_level() is None:
+            music = False
         every_slot = c.get("interval", "Slot") == "Slot"
         if music and self.music_due and every_slot:
             return await self.visualize(c)
@@ -1098,10 +1120,30 @@ async def manage(hass, connection, msg):
     try:
         if op == "devices":
             result = devices(hass)
+        elif op == "mic_level":
+            level = payload.get("level")
+            require(number(level, 0, 100), "Invalid microphone level")
+            fresh = studio.live_level() is None
+            require(fresh or studio.mic_owner is connection, "Another panel is using the microphone")
+            studio.mic_owner = connection
+            studio.mic_at = time.monotonic()
+            studio.mic_level = level / 100
+            if fresh and studio.c.get("liveMic") and effect_family(studio.c) == "Studio" and playing(hass, studio.c):
+                studio.music_due = True
+                if not studio.protected:
+                    studio.wake.set()
+            result = True
+        elif op == "mic_stop":
+            if studio.mic_owner is connection:
+                studio.mic_owner = None
+                studio.mic_level = 0
+            result = True
         elif op == "test_effect":
             require(studio.c["active"] and not studio.c.get("sleeping"), "Use Save & resume first")
             validate_effect(payload)
-            studio.effect_test = dict(engine=payload.get("engine", "Mic"), visual=payload.get("visual", 2),
+            if effect_family(payload) == "Studio" and payload.get("liveMic"):
+                require(studio.live_level() is not None, "Start the panel microphone first")
+            studio.effect_test = dict(liveMic=payload.get("liveMic", False), family=effect_family(payload), engine=payload.get("engine", "Mic"), visual=payload.get("visual", 2),
                                       motion=payload.get("motion", 0), palettes=payload.get("palettes", {}), musicSeconds=5)
             studio.wake.set()
             result = True
@@ -1198,7 +1240,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.8.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.9.0"
 
 
 async def async_setup(hass, config):

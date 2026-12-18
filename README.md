@@ -148,10 +148,10 @@ Open **Notifications** above the rotation. Enable **Automatic**, select a displa
 
 ![Simulated Pixoo display showing a mail icon and 42 unread messages](pixoo-mail.png)
 
-1. Choose **+ Gmail** for the multicolor M, or **+ Add notification** to start with a different icon.
+1. Choose **+ Add notification**. Under **Icon**, select Gmail, Mail or your own design.
 2. In **Notification source**, search for **Messages** and select the IMAP sensor that counts unread inbox messages. Check that the sensor value matches your inbox.
-3. Use **Value increases**, **Show counter** and **Interrupt rotation**. The Gmail preset selects all three. The default duration is eight seconds.
-4. Choose **Test on Pixoo** to show the current count, then **Save** to enable the rule.
+3. Use **Value increases**, **Show counter** and **Interrupt rotation**. The default duration is eight seconds.
+4. Choose **Test on Pixoo** to show the current count, then **Save** to enable the rule. If the test command is unavailable after updating, restart Home Assistant and refresh the panel.
 
 The icon sits at the top left and the current unread total sits at the bottom right. The number is the total, not the change. The display fits four digits and uses 999+ above 9999. The rule reads the entity state only. It needs no mailbox credentials, message bodies, subjects or sender addresses. A message marked unread can trigger the same alert. A new message may go unnoticed if the total does not increase between updates.
 

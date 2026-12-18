@@ -1,3 +1,9 @@
+# 1.1.1
+
+- Give Test on Pixoo a dedicated command with support for the previous command.
+- Group notification controls around a larger preview and simplify the mobile layout.
+- Use Add notification for all sources. Gmail remains an icon option. Existing rules are preserved.
+
 # 1.1.0
 
 - Add notifications for entity state changes with optional unread mail preset, custom icons, colors, quiet hours, priority and a display test.

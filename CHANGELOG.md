@@ -1,3 +1,7 @@
+# 1.5.0
+
+- Add a Sound level slot for the native Pixoo meter with an optional microphone effect.
+
 # 1.4.0
 
 - Enable the Pixoo microphone directly in Rotation mode without a media player. Enable it again after upgrading.

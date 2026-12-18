@@ -140,6 +140,12 @@ In **Rotation**, enable **Automatic** and choose **+ Add slot → Type → Displ
 
 The display uses `divoom.off` and stays asleep across saves and Home Assistant restarts. Priority alerts pause too. **Save & resume** uses `divoom.on`, enables Automatic and starts from the first slot. Move or disable an immediate first Display off slot before waking. Bluetooth commands and pending weather requests can delay a transition.
 
+## Sound level
+
+Select **Add slot → Sound level**, choose the duration and save. Pixoo measures room sound with its own microphone and displays its native noise meter. No Home Assistant sensor or media player is required. The slot works independently of Music visualizer. Pixoo Studio starts and stops the meter without receiving audio or decibel readings.
+
+Leave **Follow meter with animation** off for the native meter alone. Turn it on and choose a microphone effect to show a sound-reactive animation during the final third of the slot (up to three seconds). Both parts fit within the selected duration. The device controls the meter layout.
+
 ## Transfer speed
 
 Choose **Add slot → Transfer speed**. Search for a current download or upload speed sensor from Transmission, NZBGet, your NAS or another integration. Only sensors with recognized rate units appear. Pick a separate slot for each direction you want to monitor.

@@ -146,13 +146,13 @@ Choose **Rotation → + Add slot → Type → Effect**, select a design and set 
 
 ![K.I.T.T. animated voice panel](pixoo-kitt.gif)
 
-**K.I.T.T.** lights the red horizontal segments from the middle outwards. The outer columns mirror each other at a lower level. The indicator lights stay fixed. A simulated speech rhythm drives the display independently of microphone input. The same effect is available under **Music visualizer → Studio animations**. Bluetooth throughput can affect frame rate.
+**K.I.T.T.** lights the red horizontal segments from the middle outwards. The outer columns mirror each other at a lower level. The indicator lights stay fixed. By default the rhythm is simulated. To use live sound, turn on **Use panel microphone** in the Effect slot and press **Start microphone**. This works independently of Music visualizer. All live slots share one microphone session and skip their turn when the panel microphone is off. The same effect is available under **Music visualizer → Studio animations**. Bluetooth throughput can affect frame rate.
 
 ## Sound level
 
 Select **Add slot → Sound level**, choose the duration and save. Pixoo measures room sound with its own microphone and displays its native noise meter. No Home Assistant sensor or media player is required. The slot works independently of Music visualizer. Pixoo Studio starts and stops the meter without receiving audio or decibel readings.
 
-Leave **Follow meter with animation** off for the native meter alone. Turn it on and choose a microphone effect to show a sound-reactive animation during the final third of the slot (up to three seconds). Both parts fit within the selected duration. The device controls the meter layout.
+The meter uses the full slot. Earlier animation settings are ignored.
 
 ### Sound level schedule
 

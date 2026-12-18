@@ -1,5 +1,7 @@
 # 1.9.0
 
+- Add optional panel microphone input to individual Effect slots.
+- Keep Sound level on the native meter for its entire duration.
 - Choose rotation or media playback independently of the effect group.
 - Drive all seven Studio effects with the panel microphone, including K.I.T.T. voice bars.
 - Keep the twelve Pixoo microphone presets and existing selections.

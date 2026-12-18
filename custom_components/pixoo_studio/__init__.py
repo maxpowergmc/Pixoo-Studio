@@ -86,6 +86,9 @@ def number(v, lo, hi):
 
 def validate_notice(rule):
     require(isinstance(rule, dict), "Invalid notification")
+    require(rule.get("repeat", "Auto") in ("Auto", "Positive", "Always", "Recent", "Off"),
+            "Choose a rotation condition")
+    require(number(rule.get("minutes", 15), 1, 1440), "Repeat for 1–1440 minutes")
     require(re.fullmatch(r"[a-z0-9_]+[.][a-z0-9_]+", rule.get("source", "")),
             "Select a notification source from the results")
     require(rule.get("style", "Fixed") in ("Fixed", "Scroll", "Default"), "Check display style")
@@ -144,7 +147,57 @@ def notice_frame(rule, state):
     return image_countdown(icon, label, list(bytes.fromhex(rule["textColor"][1:])), right=True)
 
 
+def in_rotation(rule, value, received):
+    mode = rule.get("repeat", "Auto")
+    if mode == "Off":
+        return False
+    if mode == "Always":
+        return True
+    if mode == "Auto":
+        if rule["trigger"] == "On":
+            return value == "on"
+        if rule["trigger"] == "Equals":
+            return value == rule["match"].strip()
+        mode = "Positive" if rule["counter"] and rule["trigger"] == "Increase" else "Recent"
+    if mode == "Recent":
+        return received is not None and time.monotonic() - received < rule.get("minutes", 15) * 60
+    try:
+        n = float(value)
+        return math.isfinite(n) and n > 0
+    except (ValueError, TypeError):
+        return False
+
+
+def playing(hass, c):
+    if not c.get("music") or c["mode"] != "Rotation":
+        return False
+    for entity_id in c.get("players", []):
+        player = hass.states.get(entity_id)
+        if not player or player.state != "playing":
+            continue
+        if not c.get("musicOnly", True):
+            return True
+        attrs = player.attributes
+        kind = str(attrs.get("media_content_type", "")).lower()
+        if kind in ("music", "track", "audio") or (
+            kind in ("", "none", "unknown") and
+            (attrs.get("media_artist") or str(attrs.get("app_name", "")).lower()
+             in ("spotify", "apple music", "music"))
+        ):
+            return True
+    return False
+
+
 def validate(hass, c):
+    players = c.get("players", [])
+    require(isinstance(players, list) and all(isinstance(x, str) and
+            re.fullmatch(r"media_player[.][a-z0-9_]+", x) for x in players), "Check music players")
+    require(not c.get("music") or players, "Select a media player")
+    require(number(c.get("musicSeconds", 20), 1, 86400), "Visualizer duration must be 1–86400 seconds")
+    require(number(c.get("visual", 2), 0, 255), "Choose a visualizer number from 0 to 255")
+    require(c.get("interval", "Slot") in ("Slot", "Cycle"), "Choose a visualizer interval")
+    for option in ("music", "musicOnly"):
+        require(isinstance(c.get(option, False), bool), "Check music options")
     require(isinstance(c.get("notifications", []), list), "Check notifications")
     for rule in c.get("notifications", []):
         validate_notice(rule)
@@ -283,6 +336,12 @@ class Studio:
 
     def reset_timers(self):
         self.pending.clear()
+        self.recent = {}
+        self.last_notice = None
+        self.music_due = True
+        self.visualizing = False
+        self.music_failed = False
+        self.protected = False
         self.started = time.monotonic()
         self.off_at = None
         self.changed = False
@@ -303,6 +362,7 @@ class Studio:
             if matches(rule, old.state, new.state) and not muted(rule, self.notice_time()):
                 # Keep only the latest occurrence per rule, never the message body.
                 self.pending[index] = (rule, time.monotonic())
+                self.recent[index] = self.pending[index][1]
                 if rule["priority"]:
                     self.wake.set()
 
@@ -529,7 +589,34 @@ class Studio:
             except TimeoutError:
                 pass
 
+    async def show_notice(self, c, key, rule, entity):
+        self.last_notice = key
+        self.status = "Test notification" if key == -1 else f"Notification {key+1}"
+        packet = notice_frame(rule, entity.state)
+        style = rule.get("style", "Fixed")
+        if (c["style"] if style == "Default" else style) == "Scroll":
+            await self.scroll_frame(packet, time.monotonic() + rule["duration"])
+            return 0.01
+        await self.send("raw", raw=packet)
+        return rule["duration"]
+
+    async def visualize(self, c):
+        self.music_due = False
+        self.visualizing = True
+        self.last_notice = None
+        try:
+            await self.send("visualization", number=c.get("visual", 2))
+        except Exception:
+            self.visualizing = False
+            self.music_failed = True
+            self.error = "Visualizer unavailable. Check the effect number and save."
+            return 0
+        self.status = "Music visualizer"
+        return c.get("musicSeconds", 20)
+
     async def step(self, c):
+        self.visualizing = False
+        self.protected = False
         if self.off_at is not None and time.monotonic() >= self.off_at:
             return await self.power_off(c)
         await self.apply_light(c)
@@ -541,6 +628,7 @@ class Studio:
             if self.h.states.is_state(k, "on")
         ]
         if c["alerts"] and warnings:
+            self.protected = True
             code = warnings[self.alarm % len(warnings)]
             self.alarm += 1
             await self.send("raw", raw=frame(["ALRT", code], True))
@@ -555,20 +643,35 @@ class Studio:
             entity = self.h.states.get(rule["source"])
             if not entity or entity.state in ("unknown", "unavailable"):
                 continue
-            self.status = "Test notification" if key == -1 else f"Notification {key+1}"
-            packet = notice_frame(rule, entity.state)
-            style = rule.get("style", "Fixed")
-            if (c["style"] if style == "Default" else style) == "Scroll":
-                await self.scroll_frame(packet, time.monotonic() + rule["duration"])
-                return 0.01
-            await self.send("raw", raw=packet)
-            return rule["duration"]
+            self.protected = True
+            return await self.show_notice(c, key, rule, entity)
         slots = c["slots"]
-        if self.cursor % len(slots) == 0:
-            self.error = ""
-        for _ in slots:
-            idx = self.cursor % len(slots)
+        rules = c.get("notifications", []) if c["mode"] == "Rotation" else []
+        size = len(slots) + len(rules)
+        music = not self.music_failed and playing(self.h, c)
+        every_slot = c.get("interval", "Slot") == "Slot"
+        if music and self.music_due and every_slot:
+            return await self.visualize(c)
+        for _ in range(size):
+            idx = self.cursor % size
+            if idx == 0:
+                if not self.music_failed:
+                    self.error = ""
+                if music and self.music_due:
+                    return await self.visualize(c)
             self.cursor = idx + 1
+            if idx >= len(slots):
+                key = idx - len(slots)
+                rule = rules[key]
+                if not rule["enabled"] or muted(rule, self.notice_time()):
+                    continue
+                entity = self.h.states.get(rule["source"])
+                if not entity or entity.state in ("unknown", "unavailable"):
+                    continue
+                if key == self.last_notice or not in_rotation(rule, entity.state, self.recent.get(key)):
+                    continue
+                self.music_due = True
+                return await self.show_notice(c, key, rule, entity)
             s = slots[idx]
             kind = s["kind"]
             if kind == "Power off":
@@ -588,6 +691,8 @@ class Studio:
                 or (isclock and c["mode"] == "Data only")
             ):
                 continue
+            self.music_due = True
+            self.last_notice = None
             style = c["style"] if s["style"] == "Default" else s["style"]
             duration = s["duration"]
             self.status = f"Slot {idx+1} · {kind}"
@@ -728,6 +833,8 @@ class Studio:
                     background_color=[0, 0, 0],
                 )
             return max(0.01, until - time.monotonic())
+        self.music_due = True
+        self.last_notice = None
         await self.send("clock", clock=0)
         self.status = "Clock · fallback"
         return 30
@@ -860,7 +967,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.1.1"
+MODULE = "/pixoo-studio-ui/card.js?v=1.2.0"
 
 
 async def async_setup(hass, config):
@@ -908,15 +1015,29 @@ async def async_setup_entry(hass, entry):
         ids = set(alerts(studio.c)) if studio.c["alerts"] else set()
         sources = {r["source"] for r in studio.c.get("notifications", []) if r["enabled"]}
 
+        players = set(studio.c.get("players", [])) if studio.c.get("music") else set()
+        was_playing = playing(hass, studio.c)
+
         @callback
         def changed(event):
+            nonlocal was_playing
+            if event.data["entity_id"] in players:
+                now = playing(hass, studio.c)
+                if now != was_playing:
+                    was_playing = now
+                    studio.music_due = True
+                    studio.music_failed = False
+                    if now and studio.c.get("interval", "Slot") == "Cycle":
+                        studio.cursor = 0
+                    if studio.visualizing or (now and not studio.protected):
+                        studio.wake.set()
             if event.data["entity_id"] in ids:
                 alert(event)
             if event.data["entity_id"] in sources:
                 studio.notify_change(event)
 
-        if ids or sources:
-            studio.unwatch = async_track_state_change_event(hass, list(ids | sources), changed)
+        if ids or sources or players:
+            studio.unwatch = async_track_state_change_event(hass, list(ids | sources | players), changed)
 
     studio.watch = watch
     watch()

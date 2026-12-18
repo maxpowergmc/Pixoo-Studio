@@ -146,7 +146,7 @@ Choose **Rotation → + Add slot → Type → Effect**, select a design and set 
 
 ![K.I.T.T. animated voice panel](pixoo-kitt.gif)
 
-**K.I.T.T.** lights the red horizontal segments from the middle outwards. The outer columns mirror each other at a lower level. The indicator lights stay fixed. A simulated speech rhythm drives the display independently of microphone input. The same effect is available under **Music visualizer → Playback animation**. Bluetooth throughput can affect frame rate.
+**K.I.T.T.** lights the red horizontal segments from the middle outwards. The outer columns mirror each other at a lower level. The indicator lights stay fixed. A simulated speech rhythm drives the display independently of microphone input. The same effect is available under **Music visualizer → Studio animations**. Bluetooth throughput can affect frame rate.
 
 ## Sound level
 
@@ -177,21 +177,20 @@ Choose **Rotation → + Add slot → Type → Transfer speed**. Search by entity
 
 ## Music visualizer
 
-1. Enable **Automatic**, select **Rotation**, then enable **Music visualizer → Pixoo microphone**. The microphone option starts disabled on upgrade to avoid activating it unexpectedly.
-2. Select an effect and try **Test on Pixoo · 5s**. Adjust duration and choose **Between slots** or **Between full rotations**. Save to activate. Disable and save to return to the regular rotation.
-3. No player or music account is required. Pixoo reacts to room sound during its scheduled turns, including other noises. A quiet room does not automatically skip the slot.
+Enable **Automatic → Rotation** and **Music visualizer**. Choose a **Start condition** and an **Effects** group independently.
 
-**Microphone effects** offers 12 presets on the original Pixoo. Higher saved selections wrap to their equivalent preset (13 becomes 1). The same limit applies to Sound level.
+- **In rotation** displays the effect between slots or between full rotations without a media player.
+- **During playback** requires a selected player. Playback state triggers the visualizer. The player supplies no audio. **Music only** filters by media type or artist and music app metadata.
+- **Pixoo microphone · 12** uses the built-in microphone and firmware presets. Select a tile and optionally attach previews. These effects always respond to the room near the Pixoo, even during remote playback.
+- **Studio animations · 7** includes K.I.T.T. and supports three colors per design. **Reset colors** restores the original palette. Select **Use panel microphone** for real sound response, or leave it off for independent animation.
 
-Select a tile and use **Attach previews** to add a square image or multiple images in order starting at that tile. Save to keep the 16 × 16 thumbnails locally. Tiles without a reference show the effect number.
+### Live Studio animations
 
-**Playback animation** works even with headphones or a remote player. Select the Spotify account entity in Home Assistant for playback across devices. The seven thumbnails show the actual first frame of each local animation. Playback state triggers motion independent of the audio, beat or track. Account updates may be delayed.
+Open Home Assistant over HTTPS in a browser with microphone access. Select **Studio animations · 7 → K.I.T.T.**, enable **Use panel microphone**, save, then press **Start microphone** and allow access. Watch the meter and use **Test on Pixoo · 5s**. Only the red bars respond in K.I.T.T. The other six designs respond through height, amplitude, radius or density.
 
-Pick three colors per animation. The preview updates immediately. **Test on Pixoo · 5s** uses unsaved colors. **Reset colors** restores the selected design. Each palette is shared by the same design in Playback animation and rotation slots. Microphone presets use firmware colors.
+The panel uses the phone or computer microphone. The Pixoo Bluetooth integration does not expose its built-in microphone level. The panel computes relative loudness locally and sends only a number from 0 to 100 to Home Assistant. Pixoo Studio does not record audio or save readings. **Stop microphone**, hiding the tab or leaving the panel stops capture. Start it manually on each visit. Live effects skip their turn when input stops. Bluetooth and network latency affect timing.
 
 ![Playback animation previews](pixoo-motion.png)
-
-Only **Playback animation** needs a player selected under **Add player**. **Music only** checks media type and falls back to artist or music app metadata when the type is missing. If the player reports only playback state, turn this option off for that set of players. Video playback may then activate the visualizer. When all players pause or stop, normal rotation resumes. Priority notifications can interrupt the visualizer.
 
 ## Notifications
 

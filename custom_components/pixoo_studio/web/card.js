@@ -24,14 +24,58 @@ function codeFor(x) {
   );
 }
 // Work on a private copy until the user applies the artwork.
-function countdownShade(slot, config) {
-  if (slot.countdownColor) return slot.countdownColor;
-  if (slot.image) return "#00d2ff";
-  const style = slot.style === "Default" ? config.style : slot.style;
-  return style === "Scroll" ? "#00e1ff" : "#00c8ff";
+// Nonnegative indices are slots, -1 is global, -2 and below are notifications.
+function settingsAt(c,i) {
+  return i < -1 ? c.notifications[-i-2] : i === -1 ? c : c.slots[i];
 }
 
-function pixelDesigner(root, image, countdownColor, apply) {
+function countdownShade(slot, config) {
+  if (slot.countdownColor) return slot.countdownColor;
+  const style = slot.style === "Default" ? config.style : slot.style;
+  return style === "Scroll" ? "#00e1ff" : slot.image ? "#00d2ff" : "#00c8ff";
+}
+
+const noticeFont={"0": "75557", "1": "26227", "2": "71747", "3": "71717", "4": "55711", "5": "74717", "6": "74757", "7": "71122", "8": "75757", "9": "75717", "A": "25755", "B": "65656", "C": "34443", "D": "65556", "E": "74647", "F": "74644", "G": "34553", "H": "55755", "I": "72227", "J": "11152", "K": "55655", "L": "44447", "M": "57755", "N": "57555", "O": "25552", "P": "65644", "Q": "25573", "R": "65655", "S": "34216", "T": "72222", "U": "55557", "V": "55552", "W": "55575", "X": "55255", "Y": "55222", "Z": "71247", "-": "00700", " ": "00000", ".": "00002", "!": "22202", "?": "71202", "/": "11244", ":": "02020", "+": "02720"};
+const noticeIcons = {
+  Gmail:["RR       YY","RRR     YYY","BBRR   RRYY","BB RRRRR GG","BB  RRR  GG","BB       GG","BB       GG","BB       GG","BB       GG"],
+  Mail:["WWWWWWWWWWW","WW       WW","W W     W W","W  W   W  W","W   WWW   W","W         W","W         W","WWWWWWWWWWW"],
+  Download:["    WW","    WW","    WW"," W  WW  W","  WWWWWW","   WWWW","    WW","W        W","W        W","WWWWWWWWWW"],
+  Server:["WWWWWWWWWWW","W       G W","WWWWWWWWWWW","","WWWWWWWWWWW","W       G W","WWWWWWWWWWW"],
+  Movie:["  WW  WW  W"," WW  WW  WW","WWWWWWWWWWW","W   W     W","W   WW    W","W   WWW   W","W   WW    W","W   W     W","WWWWWWWWWWW"],
+  Bell:["    WW","  WWWWWW"," WW    WW"," W      W"," W      W"," W      W","WWWWWWWWWW","","    WW"],
+  Check:["         GG","        GG","       GG","      GG","GG   GG"," GG GG","  GGG","   G"]
+};
+function noticeBitmap(name) {
+  const palette={R:"ea4335",Y:"fbbc04",B:"4285f4",G:"34a853",W:"ffffff"};
+  return Array.from({length:160},(_,i)=>palette[noticeIcons[name][i>>4]?.[i%16]]||"000000").join("");
+}
+function newNotice(mail) {
+  const icon=mail?"Gmail":"Bell";
+  return {enabled:true,style:"Fixed",source:"",trigger:mail?"Increase":"On",match:"",duration:8,
+    priority:true,quiet:false,start:"22:00",end:"07:00",counter:mail,label:"",
+    icon,image:noticeBitmap(icon),tint:false,iconColor:"#40deff",textColor:"#ffffff"};
+}
+function noticeImage(n){
+  return n.tint?n.image.replace(/.{6}/g,p=>p==="000000"?p:n.iconColor.slice(1)):n.image;
+}
+function noticeText(ctx,n,value){
+  let label=n.label.toUpperCase().slice(0,4);
+  if(n.counter)label=Number.isInteger(value)&&value>=0?(value>9999?"999+":String(value)):"12";
+  ctx.fillStyle=n.textColor;
+  [...label].forEach((ch,j)=>[...(noticeFont[ch]||noticeFont["?"])].forEach((bits,y)=>{
+    for(let x=0;x<3;x++)if(+bits & (4>>x))ctx.fillRect(17-label.length*4+j*4+x,11+y,1,1);
+  }));
+}
+function paintNotice(canvas,n,states){
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#000";ctx.fillRect(0,0,16,16);
+  noticeImage(n).match(/.{6}/g).forEach((v,i)=>{
+    ctx.fillStyle="#"+v;ctx.fillRect(i%16,i>>4,1,1);
+  });
+  noticeText(ctx,n,Number(states[n.source]?.state));
+}
+
+function pixelDesigner(root, image, countdownColor, apply, notice=null) {
   const d = document.createElement("dialog");
   d.className = "pixel-editor";
   d.setAttribute("aria-label", "Pixel designer");
@@ -40,12 +84,12 @@ function pixelDesigner(root, image, countdownColor, apply) {
     <div class="bar"><h3 class="grow">Pixel designer · 16 × 10</h3><button data-do="cancel">Cancel</button></div>
     <div class="artwork">
       <canvas class="pad" width="512" height="320" aria-label="Drawing area"></canvas>
-      <div><canvas class="sample" width="16" height="16" aria-label="Preview with sample time"></canvas><small>Sample time</small></div>
+      <div><canvas class="sample" width="16" height="16" aria-label="Pixel preview"></canvas><small>${notice?"Notification preview":"Sample time"}</small></div>
     </div>
     <div class="bar palette"><input aria-label="Custom color" type="color" value="#00d2ff">
       ${colors.map(c=>`<button data-ink="${c}" aria-label="Color #${c}" style="background:#${c}"></button>`).join("")}</div>
     <div class="bar">${["Pen","Eraser","Fill","Pick","Undo","Redo","Clear"].map(t=>`<button data-do="${t}">${t}</button>`).join("")}</div>
-    <div class="bar"><small class="grow">Drag to draw. Black turns a pixel off.<br>Save the slot after applying.</small><button class="good" data-do="apply">Use image</button></div>`;
+    <div class="bar"><small class="grow">Drag to draw. Black turns a pixel off.<br>Save after applying.</small><button class="good" data-do="apply">Use image</button></div>`;
   root.querySelector("main").append(d);
   const q = sel => d.querySelector(sel);
   const pad = q(".pad"), color = q("input"), preview = q(".sample").getContext("2d");
@@ -63,10 +107,13 @@ function pixelDesigner(root, image, countdownColor, apply) {
       ctx.fillRect(x*32+1,y*32+1,30,30);
       preview.fillRect(x,y,1,1);
     });
+    if(notice) noticeText(preview,notice,12);
+    else {
     preview.fillStyle=countdownColor;
     ["010011101110110","110000100010101","010011101110101","010010001000101","111011101110110"].forEach((row,y)=>{
       [...row].forEach((bit,x)=>{if(bit==="1")preview.fillRect(x,y+11,1,1)});
     });
+    }
     for(const name of ["Pen","Eraser","Fill","Pick"])
       q(`[data-do="${name}"]`).setAttribute("aria-pressed",mode===name);
     q('[data-do="Undo"]').disabled=!undo.length;
@@ -152,7 +199,7 @@ function pixelDesigner(root, image, countdownColor, apply) {
   d.showModal();
 }
 
-async function resizeImage(file) {
+async function resizeImage(file, topLeft=false) {
   if (
     !file ||
     !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
@@ -172,8 +219,8 @@ async function resizeImage(file) {
     h = Math.max(1, Math.round(bitmap.height * scale));
   ctx.drawImage(
     bitmap,
-    Math.floor((16 - w) / 2),
-    Math.floor((10 - h) / 2),
+    topLeft ? 0 : Math.floor((16 - w) / 2),
+    topLeft ? 0 : Math.floor((10 - h) / 2),
     w,
     h,
   );
@@ -303,8 +350,9 @@ class PixooStudio extends HTMLElement {
     const r = this.shadowRoot,
       c = this.c,
       opened = r.querySelector("details:not([data-gallery]):not(#sources)[open]") != null;
+    c.notifications ??= [];
     const field = (i, k, t, options, type = "text", extra = "") => {
-      let o = i < 0 ? c : c.slots[i],
+      let o = settingsAt(c,i),
         val = k === "countdownColor" ? countdownShade(o, c) : o[k] ?? "",
         at = `data-i="${i}" data-k="${k}"`;
       if (type === "checkbox")
@@ -322,7 +370,34 @@ class PixooStudio extends HTMLElement {
     const g = (...a) => field(-1, ...a),
       city = c.cities.map((x) => [x.id, x.name + " · " + x.region]);
     const picker = (i, k, title) =>
-      `<div class="wide entity"><label>${title}<input autocomplete="off" data-search="${k}" data-i="${i}" placeholder="Search name or entity ID" value="${esc(c.slots[i][k])}"></label><div class="results" id="${k}${i}"></div></div>`;
+      `<div class="wide entity"><label>${title}<input autocomplete="off" data-search="${k}" data-i="${i}" placeholder="Search name or entity ID" value="${esc(settingsAt(c,i)[k])}"></label><div class="results" id="${k}${i}"></div></div>`;
+    const notice = (n,index) => {
+      const i=-2-index, f=(...args)=>field(i,...args);
+      return `<section class="notice ${n.enabled?"":"muted"}">
+        <div class=bar><span class=n>${index+1}</span>${f("enabled","Enabled",null,"checkbox")}
+        <span class=grow></span>${btn("testNotice","Test on Pixoo",i)}${btn("deleteNotice","Remove",i,"bad")}</div>
+        <div class=grid>
+        ${picker(i,"source","Notification source")}
+        ${f("trigger","Trigger",[["Increase","Value increases"],["Decrease","Value decreases"],["On","Turns on"],["Change","State changes"],["Equals","Changes to…"]])}
+        ${n.trigger==="Equals"?f("match","Target state",null,"text",'placeholder="e.g. idle"'):""}
+        ${f("duration","Duration (seconds)",null,"number","min=1 max=600")}
+        ${f("style","Display style",["Default","Fixed","Scroll"])}
+        ${f("priority","Interrupt rotation",null,"checkbox")}
+        ${f("counter","Show counter",null,"checkbox")}
+        ${n.counter?"":f("label","Short label",null,"text",'maxlength="4" placeholder="Optional"')}
+        ${f("textColor","Text color",null,"color")}
+        ${f("quiet","Quiet hours",null,"checkbox")}
+        ${n.quiet?f("start","Quiet from",null,"time")+f("end","Quiet until",null,"time"):""}
+        <div class="wide bar">
+        <canvas data-notice="${index}" width=16 height=16 style="width:112px;image-rendering:pixelated"></canvas>
+        <div class=grow>${f("icon","Icon",[...Object.keys(noticeIcons),...(n.custom?["Custom"]:[])])}
+        <small>Top left · counter or label at bottom right. Sample count if unavailable.</small></div></div>
+        <label class=wide>Upload icon<input type=file accept="image/png,image/jpeg,image/webp" data-notice-upload="${index}"></label>
+        <div class="wide bar">${btn("drawNotice","Draw icon",i)}${btn("editNotice","Edit icon",i)}
+        ${f("tint","Single icon color",null,"checkbox")}${n.tint?f("iconColor","Icon color",null,"color"):""}</div>
+        <small class=wide>Draw or upload up to 16 × 10 pixels. Larger images are resized. Test uses the saved display and bypasses quiet hours.</small>
+        </div></section>`;
+    };
     const slot = (s, i) => {
       let f = (...a) => field(i, ...a),
         body = "";
@@ -386,7 +461,7 @@ class PixooStudio extends HTMLElement {
         body +=
           '<div class="wide"><label>Countdown image · optional<input type=file accept="image/png,image/jpeg,image/webp" data-upload="' +
           i +
-          '"></label><small>Fits a 16 × 10 area. Only the small pixel copy is saved. An image overrides the label and uses Fixed mode.</small></div>';
+          '"></label><small>Fits a 16 × 10 area. Only the small pixel copy is saved. Fixed shows the image. Scroll keeps the image saved and shows the description and remaining time.</small></div>';
         body += '<div class="wide bar">' + btn("designImage", s.image ? "Edit image" : "Pixel designer", i, "good") + "</div>";
         if (s.image)
           body +=
@@ -449,7 +524,7 @@ class PixooStudio extends HTMLElement {
           f("aLabel", "Primary label", null, "text", "maxlength=15") +
           picker(i, "b", "Second entity (optional)") +
           f("bLabel", "Second label", null, "text", "maxlength=15");
-      if (["Entities", "Countdown"].includes(s.kind) && !s.image)
+      if (s.kind !== "Power off")
         body += f("style", "Display style", ["Default", "Fixed", "Scroll"]);
       return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${s.kind === "Power off" ? f("offMinutes", "Display off after (minutes)", null, "number", "min=0 max=1440") + '<small class="wide">Screen only. The device stays powered. In Rotation, use 0 to blank the screen after a display slot. A delay starts on the first visit and keeps running across loops. Save & resume restarts rotation.</small>' : f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
     };
@@ -468,9 +543,15 @@ ${g("fixedBrightness","Fixed brightness %",null,"number","min=0 max=100")}
 ${g("changeAfter","Change after (minutes)",null,"number","min=0 max=1440")}
 ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
 <small class="wide">Set fixed brightness to 0 for the day/night schedule. Set minutes to 0 to disable the timed change. Saving, powering on or restarting Home Assistant resets timers.</small>${["day", "night", "start", "end"].map((k, i) => g(k, ["Day %", "Night %", "Day starts (0–23)", "Night starts (0–23)"][i], null, "number")).join("")}</div></details>
+ <section><div class=bar><h3 class=grow>Notifications · ${c.notifications.length}</h3>
+ ${btn("addMail","+ Gmail")}${btn("addNotice","+ Add notification","","good")}</div>
+ <small>Choose any Home Assistant entity. For unread mail, search for Messages and select the IMAP sensor. Automatic must be on.</small>
+ ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.0.6 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.1.0 · Changes apply after saving.</small></footer></main>`;
+    for(const canvas of r.querySelectorAll("canvas[data-notice]"))
+      paintNotice(canvas,c.notifications[+canvas.dataset.notice],this.h.states);
     this.paintFaces=()=>{
       for(const canvas of r.querySelectorAll("canvas[data-face]")){
         const slot=c.slots[+canvas.dataset.slot]
@@ -509,6 +590,15 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         this.dirty();
         return;
       }
+      if (t.dataset.noticeUpload !== undefined) {
+        const rule=c.notifications[+t.dataset.noticeUpload];
+        try{
+          rule.custom=await resizeImage(t.files[0],true);
+          Object.assign(rule,{image:rule.custom,icon:"Custom",tint:false});
+          this.render();this.dirty();
+        }catch(error){this.$("msg").textContent=error.message}
+        return;
+      }
       if (t.dataset.upload !== undefined) {
         let s = c.slots[+t.dataset.upload];
         try {
@@ -527,13 +617,23 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       }
       if (!k) return;
       if(k==="design"){this.selectFace(i,+t.value);return}
-      let o = i < 0 ? c : c.slots[i];
+      let o = settingsAt(c,i);
       o[k] =
         t.type === "checkbox"
           ? t.checked
           : t.type === "number"
             ? Number(t.value)
             : t.value;
+      if(i < -1){
+        if(k==="icon"){
+          o.image=o.icon==="Custom"?o.custom:noticeBitmap(o.icon);
+          o.tint=false;
+        }
+        if(["icon","tint","trigger","quiet","counter"].includes(k))this.render();
+        else paintNotice(r.querySelector('canvas[data-notice="'+(-i-2)+'"]'),o,this.h.states);
+        this.dirty();
+        return;
+      }
       if(k==="colorMode"){
         for(const key of ["hourColor","minuteColor","secondColor"])o[key]??=o.color;
         if(r.querySelector('details[data-gallery="'+i+'"][open]'))this.showFaces=i;
@@ -593,7 +693,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
   results(t) {
     let i = +t.dataset.i,
       k = t.dataset.search,
-      s = this.c.slots[i],
+      s = settingsAt(this.c,i),
       q = t.value.toLowerCase(),
       box = this.$(k + i);
     const ids = Object.keys(this.h.states).filter(
@@ -629,6 +729,20 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
     const c = this.c,
       l = c.slots;
     try {
+      if (a === "testNotice") {
+        await this.call("test_notice",settingsAt(c,i));
+        this.$("msg").textContent="Test queued · pending edits are not saved";
+        return;
+      }
+      if (a === "drawNotice" || a === "editNotice") {
+        const n=settingsAt(c,i);
+        return pixelDesigner(this.shadowRoot,a==="drawNotice"?null:noticeImage(n),n.textColor,hex=>{
+          Object.assign(n,{custom:hex,image:hex,icon:"Custom",tint:false});
+          this.render();this.dirty();
+        },n);
+      }
+      if (a === "addMail" || a === "addNotice") c.notifications.push(newNotice(a==="addMail"));
+      if (a === "deleteNotice") c.notifications.splice(-i-2,1);
       if (a === "reconnect") {
         if (this.saving) return;
         this.saving = true;
@@ -741,10 +855,12 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         let j = i + (a === "up" ? -1 : 1);
         [l[i], l[j]] = [l[j], l[i]];
       }
-      if (a === "pick") l[i][t.dataset.key] = t.dataset.id;
+      if (a === "pick") settingsAt(c,i)[t.dataset.key] = t.dataset.id;
       if (a === "clear") l[i].b = "";
       this.render();
       this.dirty();
+      if (a==="addMail" || a==="addNotice")
+        this.shadowRoot.querySelectorAll(".notice")[c.notifications.length-1]?.scrollIntoView({block:"center"});
       if (a === "add")
         this.shadowRoot
           .querySelectorAll(".slot")

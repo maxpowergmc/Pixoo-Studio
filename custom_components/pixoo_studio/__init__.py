@@ -733,6 +733,34 @@ class Studio:
         return 30
 
 
+def queue_test(hass, studio, payload):
+    require(studio.c["active"] and not studio.c.get("sleeping"),
+            "Use Save & resume before testing")
+    validate_notice(payload)
+    state = hass.states.get(payload["source"])
+    require(state and state.state not in ("unknown", "unavailable"), "Source unavailable")
+    studio.pending[-1] = (payload, time.monotonic())
+    studio.wake.set()
+    return True
+
+
+@ws.websocket_command({"type": "pixoo_studio/test_notification", "payload": dict})
+@ws.require_admin
+@ws.async_response
+async def test_notification(hass, connection, msg):
+    studio = hass.data.get(DOMAIN)
+    if not getattr(studio, "enabled", False):
+        connection.send_error(msg["id"], "inactive", "Enable Pixoo Studio first.")
+        return
+    try:
+        result = queue_test(hass, studio, msg["payload"])
+    except (ValueError, KeyError, TypeError, AttributeError) as err:
+        message = str(err) if isinstance(err, ValueError) else "Check notification settings."
+        connection.send_error(msg["id"], "pixoo_error", message)
+        return
+    connection.send_result(msg["id"], result)
+
+
 @ws.websocket_command({"type": "pixoo_studio/manage", "op": str, "payload": dict})
 @ws.require_admin
 @ws.async_response
@@ -747,14 +775,7 @@ async def manage(hass, connection, msg):
         if op == "devices":
             result = devices(hass)
         elif op == "test_notice":
-            require(studio.c["active"] and not studio.c.get("sleeping"),
-                    "Use Save & resume before testing")
-            validate_notice(payload)
-            state = hass.states.get(payload["source"])
-            require(state and state.state not in ("unknown", "unavailable"), "Source unavailable")
-            studio.pending[-1] = (payload, time.monotonic())
-            studio.wake.set()
-            result = True
+            result = queue_test(hass, studio, payload)
         elif op == "ip":
             require(studio.c.get("external") is True, "Enable external lookups and save first")
             ip = await get(hass, "https://get.geojs.io/v1/ip/geo.json", {})
@@ -839,7 +860,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.1.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.1.1"
 
 
 async def async_setup(hass, config):
@@ -848,6 +869,7 @@ async def async_setup(hass, config):
     ])
     frontend.add_extra_js_url(hass, MODULE)
     ws.async_register_command(hass, manage)
+    ws.async_register_command(hass, test_notification)
     if DOMAIN in config and not hass.config_entries.async_entries(DOMAIN):
         hass.async_create_task(hass.config_entries.flow.async_init(
             DOMAIN, context={"source": config_entries.SOURCE_IMPORT}, data={}

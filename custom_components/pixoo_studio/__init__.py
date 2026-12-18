@@ -12,7 +12,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.core import callback
 from homeassistant.util import slugify
 from .local import local_weather
-from .speed import UNITS, rate, readout
+from .speed import UNITS, readings, transfer_frame
 from .effects import EFFECTS, KITT, motion_frame
 from .display import (
     clean,
@@ -355,7 +355,14 @@ def validate(hass, c):
         if s["kind"] == "Transfer speed":
             require(s.get("unit") in UNITS, "Choose a transfer speed unit")
             require(isinstance(s.get("hideIdle", True), bool), "Check idle setting")
-            require(re.fullmatch(r"sensor[.][a-z0-9_]+", s.get("a", "")), "Choose a speed sensor")
+            for key in ("a", "b"):
+                if key == "a" or s.get(key):
+                    require(re.fullmatch(r"sensor[.][a-z0-9_]+", s.get(key, "")), "Choose a speed sensor")
+                code = s.get(key+"Code", "")
+                require(isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9]{0,3}", code),
+                        "Use up to three letters or digits for each speed code")
+                require(s.get(key+"Direction", "None") in ("None", "Download", "Upload"),
+                        "Choose a speed direction")
         if s["kind"] == "Entities":
             require(s["a"], "Choose a primary entity")
             for k in ("a", "b"):
@@ -735,7 +742,7 @@ class Studio:
         end = time.monotonic() + slot["duration"]
         previous = None
         while not self.wake.is_set() and value is not None:
-            packet, text = readout(value, slot["unit"])
+            packet, text = transfer_frame(value, slot)
             if text != previous:
                 if style == "Fixed":
                     await self.send("raw", raw=packet)
@@ -749,7 +756,7 @@ class Studio:
                 await self.wait(1)
             except TimeoutError:
                 pass
-            value = rate(self.h.states.get(slot["a"]), slot)
+            value = readings(self.h.states, slot)
         return .01
 
     async def show_notice(self, c, key, rule, entity):
@@ -891,7 +898,7 @@ class Studio:
             if kind == "Sound level" and s.get("schedule", "Always") != "Always" and idx not in windows:
                 continue
             if kind == "Transfer speed":
-                value = rate(self.h.states.get(s["a"]), s)
+                value = readings(self.h.states, s)
                 if value is None:
                     continue
             self.music_due = True
@@ -1191,7 +1198,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.7.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.8.0"
 
 
 async def async_setup(hass, config):

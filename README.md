@@ -164,9 +164,16 @@ Use **Automatic** with **Rotation** or **Data only**. Existing slots keep **Ever
 
 ## Transfer speed
 
-Choose **Add slot → Transfer speed**. Search for a current download or upload speed sensor from Transmission, NZBGet, your NAS or another integration. Only sensors with recognized rate units appear. Pick a separate slot for each direction you want to monitor.
+Choose **Rotation → + Add slot → Type → Transfer speed**. Search by entity ID or name. Each result includes its current reading and unit. Pixoo Studio lists Home Assistant sensors with supported rate units, including those from UniFi, a NAS, Transmission or NZBGet when available. Cumulative traffic totals in GB are excluded.
 
-The default is **MB/s** (megabytes per second). Choose kB/s, MiB/s, KiB/s, GB/s, Mbit/s, Gbit/s or B/s if preferred. Conversion uses the entity unit. For example, 80 Mbit/s displays as 10 MB/s. On the fixed display the number sits above the abbreviated unit. Lowercase b indicates bits. LOW and HIGH indicate values outside the four-digit range. Scroll uses the full unit. Fixed mode checks the latest Home Assistant value every second during the slot. **Hide when idle** skips zero rates. Unavailable readings are always skipped.
+- Pick a primary sensor and optionally a second one. Either can measure any direction. Choose **Clear second entity** in the second search box to switch back.
+- Enter up to three letters or digits in each **Code**. Use **Arrow** to mark download or upload, or leave it off. This label does not change the sensor reading.
+- Choose one **Display unit** for the slot. Both readings are converted separately. For example, 80 Mbit/s becomes 10 MB/s.
+- **Fixed** shows both codes and values together, first in cyan and second in amber, with white values. Empty codes default to A and B. The shared unit appears in the panel. Single readings retain the unit on screen.
+- **Scroll** includes each code, optional DL or UL, value and unit. Fixed readings refresh once a second from the latest Home Assistant states. LOW and HIGH indicate out-of-range values.
+- **Hide when idle** suppresses zero values. A hidden or unavailable reading shows as two dashes if its partner is active. The slot is skipped if neither reading is available.
+
+![Two simultaneous speed readings](pixoo-speed.png)
 
 ## Music visualizer
 

@@ -1,3 +1,9 @@
+# 1.8.0
+
+- Show one or two independently selected speed sensors per slot.
+- Add optional three-character codes, direction arrows and readings in search results.
+- Convert both readings to a shared unit and preserve row positions when one goes idle.
+
 # 1.7.0
 
 - Customize three colors per animation with live previews and a reset button.

@@ -12,7 +12,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.core import callback
 from homeassistant.util import slugify
 from .local import local_weather
-from .speed import UNITS, readings, transfer_frame
+from .speed import factor, UNITS, readings, transfer_frame
 from .effects import EFFECTS, KITT, motion_frame
 from .display import (
     clean,
@@ -25,7 +25,7 @@ from .display import (
     condition,
     city_code,
     image_countdown,
-    shift_frame,
+    shift_frame, marquee,
 )
 
 DOMAIN = "pixoo_studio"
@@ -368,7 +368,14 @@ def validate(hass, c):
             require(isinstance(s.get("hideIdle", True), bool), "Check idle setting")
             for key in ("a", "b"):
                 if key == "a" or s.get(key):
-                    require(re.fullmatch(r"sensor[.][a-z0-9_]+", s.get(key, "")), "Choose a speed sensor")
+                    require(re.fullmatch(r"[a-z0-9_]+[.][a-z0-9_]+", s.get(key, "")), "Choose a speed sensor")
+                    state = hass.states.get(s[key])
+                    require(state is not None or s[key].startswith("sensor."), "Choose a transfer rate entity")
+                    if state and state.state not in ("unknown", "unavailable"):
+                        attrs = state.attributes
+                        require(factor(attrs.get("unit_of_measurement")) or
+                                (attrs.get("device_class") == "data_rate" and factor(s.get(key+"InputUnit"))),
+                                "Select a transfer rate and its input unit")
                 code = s.get(key+"Code", "")
                 require(isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9]{0,3}", code),
                         "Use up to three letters or digits for each speed code")
@@ -597,7 +604,7 @@ class Studio:
             eid = s.get(k)
             if not eid:
                 continue
-            label = clean(s.get(k + "Label") or k).upper()[:15] or k.upper()
+            label = clean(s.get(k + "Label") or "").upper()[:15]
             state = self.h.states.get(eid)
             if not state or state.state in ("unknown", "unavailable"):
                 rows.append(row(label, "--"))
@@ -605,7 +612,7 @@ class Studio:
             val = state.state
             unit = clean(state.attributes.get("unit_of_measurement") or "")
             rows.append(row(label, val))
-            words.append(label + " " + fmt(val)[:60] + unit)
+            words.append((label + " " + fmt(val) + unit).strip())
         return (rows, " / ".join(words)) if words else None
 
     async def send(self, mode, **kw):
@@ -693,22 +700,31 @@ class Studio:
         if self.c is c:
             self.changed = changed
 
-    async def scroll_frame(self, packet, until):
-        """Keep all colors and allow notifications and timers to interrupt."""
-        start = time.monotonic()
-        while not self.wake.is_set():
-            now = time.monotonic()
-            if now >= until:
-                return
-            offset = max(0, int((now - start) * 5) - 2) % 18
-            await self.send("raw", raw=shift_frame(packet() if callable(packet) else packet, offset))
-            remaining = until - time.monotonic()
-            if remaining <= 0:
-                return
+    async def scroll_pass(self, frames, duration, interval):
+        """Never skip a column. Hold the final view for any unused slot time."""
+        end = None
+        for index, packet in enumerate(frames):
+            if self.wake.is_set():
+                return .01
+            started = time.monotonic()
+            await self.send("raw", raw=packet)
+            if end is None:
+                end = time.monotonic() + duration
             try:
-                await self.wait(min(0.2, remaining))
+                await self.wait(.45 if index == 0 else max(.02, interval - (time.monotonic()-started)))
             except TimeoutError:
                 pass
+        if self.wake.is_set() or end is None:
+            return .01
+        return max(.55, end - time.monotonic())
+
+    async def scroll_text(self, text, duration, rgb=None):
+        return await self.scroll_pass(marquee(text, rgb or [0,225,255]), duration, .1)
+
+    async def scroll_frame(self, packet, duration):
+        frames = (shift_frame(packet() if callable(packet) else packet, offset)
+                  for offset in range(19))
+        return await self.scroll_pass(frames, duration, .2)
 
     def sound_schedule(self, c):
         self.sound_due = None
@@ -737,9 +753,11 @@ class Studio:
             duration = remaining if slot.get("continuous") else min(duration, remaining)
         # Keep the original display target even if settings change mid-slot.
         device = target(self.h, c)
-        end = time.monotonic() + duration
         try:
             await self.send("noise", value=True, device=device)
+            end = time.monotonic() + duration
+            if until is not None:
+                end = min(end, time.monotonic() + until - time.time())
             try:
                 await self.wait(max(0, end - time.monotonic()))
             except TimeoutError:
@@ -749,18 +767,19 @@ class Studio:
         return .01
 
     async def show_rate(self, slot, style, value):
-        end = time.monotonic() + slot["duration"]
+        end = None
         previous = None
         while not self.wake.is_set() and value is not None:
             packet, text = transfer_frame(value, slot)
             if text != previous:
-                if style == "Fixed":
-                    await self.send("raw", raw=packet)
-                else:
-                    await self.send("text", text=text, foreground_color=[0,225,255], background_color=[0,0,0])
+                if style == "Scroll":
+                    return await self.scroll_text(text, slot["duration"])
+                await self.send("raw", raw=packet)
+                if end is None:
+                    end = time.monotonic() + slot["duration"]
                 previous = text
             remaining = end - time.monotonic()
-            if remaining <= 1 or style == "Scroll":
+            if remaining <= 1:
                 return max(.01, remaining)
             try:
                 await self.wait(1)
@@ -775,8 +794,7 @@ class Studio:
         packet = notice_frame(rule, entity.state)
         style = rule.get("style", "Fixed")
         if (c["style"] if style == "Default" else style) == "Scroll":
-            await self.scroll_frame(packet, time.monotonic() + rule["duration"])
-            return 0.01
+            return await self.scroll_frame(packet, rule["duration"])
         await self.send("raw", raw=packet)
         return rule["duration"]
 
@@ -798,6 +816,9 @@ class Studio:
                 self.status = "Waiting for panel microphone"
                 return .01
             await self.send("raw", raw=motion_frame(effect, tick, colors, sound))
+            if tick == 0:
+                start = time.monotonic()
+                end = start + duration
             deadline = min(end, start + (tick + 1) / fps)
             try:
                 await self.wait(max(0, deadline - time.monotonic()))
@@ -963,7 +984,7 @@ class Studio:
                         corner="Unknown"
                         self.error=f"Slot {idx+1} · Weather unavailable"
                 interval = 1 if seconds else 60
-                until = time.monotonic() + duration
+                until = None
                 separate = s.get("colorMode") == "Separate"
                 colors = [s.get(key, s["color"]) if separate else s["color"]
                           for key in ("hourColor", "minuteColor", "secondColor")]
@@ -976,10 +997,11 @@ class Studio:
                     return clock_picture(dt, title, colors[0], layout, seconds, tile, colors[1], colors[2])
 
                 if style == "Scroll":
-                    await self.scroll_frame(picture, until)
-                    return 0.01
+                    return await self.scroll_frame(picture, duration)
                 while not self.wake.is_set():
                     await self.send("raw", raw=picture())
+                    if until is None:
+                        until = time.monotonic() + duration
                     # Synchronize to wall time, skipping missed ticks if Bluetooth is slow.
                     remaining = until - time.monotonic()
                     tick = interval - time.time() % interval
@@ -1002,82 +1024,57 @@ class Studio:
                     continue
                 if self.wake.is_set():
                     return 1
-                until = time.monotonic() + duration
+                per_view = max(1, duration / max(1, len(items)))
                 for n, (packet, description) in enumerate(items):
                     self.status = f"Slot {idx+1} · {description}"
                     if style == "Scroll":
-                        await self.scroll_frame(packet, until - duration * (len(items) - n - 1) / len(items))
-                        if self.wake.is_set():
-                            return 0.01
-                        continue
-                    await self.send("raw", raw=packet)
-                    left = until - time.monotonic()
-                    if n == len(items) - 1:
-                        return max(0.01, left)
+                        delay = await self.scroll_frame(packet, per_view)
+                    else:
+                        await self.send("raw", raw=packet)
+                        delay = per_view
+                    if n == len(items)-1:
+                        return delay
                     try:
-                        await self.wait(max(
-                                0.01,
-                                left - duration * (len(items) - n - 1) / len(items),
-                            ),
-                        )
+                        await self.wait(delay)
                     except TimeoutError:
                         pass
                     if self.wake.is_set():
-                        return 0.01
-                return 0.01
+                        return .01
+                return .01
             if kind == "Countdown":
                 shade = s.get("countdownColor")
                 rgb = list(bytes.fromhex(shade[1:])) if shade else None
-                until = time.monotonic() + duration
+                until = None
                 last = None
                 while not self.wake.is_set():
                     rows, text = countdown(s, self.h.config.time_zone, time.time())
-                    if not clean(s.get("name", "")):
-                        text = (clean(s.get("tag", "")) + text).lstrip(" -")
-                    mark = rows if style == "Fixed" else text
-                    if mark != last:
-                        if style == "Fixed":
-                            await self.send(
-                                "raw",
-                                raw=(
-                                    image_countdown(s["image"], rows[1], rgb)
-                                    if s.get("image")
-                                    else frame(rows, value_rgb=rgb)
-                                ),
-                            )
-                        else:
-                            await self.send(
-                                "text",
-                                text=clean(text)[:240],
-                                foreground_color=rgb or [0, 225, 255],
-                                background_color=[0, 0, 0],
-                            )
-                        last = mark
+                    if style == "Scroll":
+                        if not clean(s.get("name", "")):
+                            text = (clean(s.get("tag", "")) + text).lstrip(" -")
+                        return await self.scroll_text(text, duration, rgb)
+                    if rows != last:
+                        packet = (image_countdown(s["image"], rows[1], rgb)
+                                  if s.get("image") else frame(rows, value_rgb=rgb))
+                        await self.send("raw", raw=packet)
+                        if until is None:
+                            until = time.monotonic() + duration
+                        last = rows
                     remaining = until - time.monotonic()
                     if remaining <= 1:
-                        return max(0.1, remaining)
+                        return max(.01, remaining)
                     try:
-                        await self.wait(1 if style == "Fixed" else min(remaining, 12),
-                        )
+                        await self.wait(1)
                     except TimeoutError:
                         pass
-                return 1
-            else:
-                item = self.entities(s)
-                if not item:
-                    continue
-                rows, text = item
-            until = time.monotonic() + duration
-            if style == "Fixed":
-                await self.send("raw", raw=frame(rows))
-            else:
-                await self.send(
-                    "text",
-                    text=clean(text)[:240],
-                    foreground_color=[0, 225, 255],
-                    background_color=[0, 0, 0],
-                )
-            return max(0.01, until - time.monotonic())
+                return .01
+            item = self.entities(s)
+            if not item:
+                continue
+            rows, text = item
+            if style == "Scroll":
+                return await self.scroll_text(text, duration)
+            await self.send("raw", raw=frame(rows))
+            return duration
         self.music_due = True
         self.last_notice = None
         await self.send("clock", clock=0)
@@ -1251,7 +1248,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.9.1"
+MODULE = "/pixoo-studio-ui/card.js?v=1.10.0"
 
 
 async def async_setup(hass, config):
@@ -1271,6 +1268,11 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     studio = Studio(hass)
     studio.c = await studio.store.async_load() or DEFAULT.copy()
+    for slot in studio.c["slots"]:
+        if slot.get("kind") == "Entities" and not slot.get("optionalLabels"):
+            if (slot.get("aLabel"), slot.get("bLabel")) == ("A", "B"):
+                slot["aLabel"] = slot["bLabel"] = ""
+            slot["optionalLabels"] = True
     # Do not silently enable a continuously scheduled mic on upgrade.
     if "effectCount" not in studio.c:
         if studio.c.get("engine", "Mic") == "Mic":

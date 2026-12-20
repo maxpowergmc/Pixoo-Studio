@@ -297,6 +297,8 @@ const css = `
 }
 
 `;
+const normalizeSearch=value=>value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+const rateUnit=unit=>/^[kKmMgGtTpPeEzZyY]?[iI]?(?:bytes?|bits?|B|b)(?:\/|p|per)(?:s|sec|second)s?$/i.test(String(unit||"").replace(/\s+/g,""));
 class PixooStudio extends HTMLElement {
   setConfig() {
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
@@ -492,7 +494,7 @@ class PixooStudio extends HTMLElement {
     const g = (...a) => field(-1, ...a),
       city = c.cities.map((x) => [x.id, x.name + " · " + x.region]);
     const picker = (i, k, title) =>
-      `<div class="wide entity"><label>${title}<input autocomplete="off" data-search="${k}" data-i="${i}" placeholder="Search name or entity ID" value="${esc(settingsAt(c,i)[k])}"></label><div class="results" id="${k}${i}"></div></div>`;
+      `<div class="wide entity"><label>${title}<input autocomplete="off" data-search="${k}" data-i="${i}" placeholder="Search name, ID, integration or unit" value="${esc(settingsAt(c,i)[k])}"></label><div class="results" id="${k}${i}"></div></div>`;
     const notice = (n,index) => {
       n.repeat ??= "Auto";
       n.minutes ??= 15;
@@ -506,7 +508,7 @@ class PixooStudio extends HTMLElement {
         <div class=grid>
         ${f("trigger","Trigger",[["Increase","Value increases"],["Decrease","Value decreases"],["On","Turns on"],["Change","State changes"],["Equals","Changes to…"]])}
         ${n.trigger==="Equals"?f("match","Target state",null,"text",'placeholder="e.g. idle"'):""}
-        ${f("duration","Duration (seconds)",null,"number","min=1 max=600")}
+        ${f("duration","Minimum seconds",null,"number","min=1 max=600")}
         ${f("style","Display style",["Default","Fixed","Scroll"])}
         ${f("repeat","In rotation",[["Auto","Auto · "+auto],["Positive","Above zero"],["Recent","After trigger"],["Always","Always"],["Off","Off"]])}
         ${n.repeat==="Recent" || (n.repeat==="Auto" && auto==="After trigger")?f("minutes","Repeat for (min)",null,"number","min=1 max=1440"):""}</div>
@@ -696,8 +698,11 @@ class PixooStudio extends HTMLElement {
         for(const key of ["a","b"]){
           s[key+"Code"]??="";
           s[key+"Direction"]??="None";
+          const attrs=this.h.states[s[key]]?.attributes;
+          const missing=attrs?.device_class==="data_rate" && !rateUnit(attrs.unit_of_measurement);
           body+=picker(i,key,key==="a"?"Primary speed sensor":"Second speed sensor (optional)")+
-            `<div class="speed-options">${f(key+"Code","Code",null,"text",'maxlength="3" placeholder="'+key.toUpperCase()+'"')}
+            (missing?f(key+"InputUnit","Input unit",[["","Select unit"],"bit/s","kbit/s","Mbit/s","Gbit/s","B/s","kB/s","MB/s","GB/s","KiB/s","MiB/s","GiB/s"]):"")+
+            `<div class="speed-options">${f(key+"Code","Code",null,"text",'maxlength="3"')}
             ${f(key+"Direction","Arrow",[["None","None"],["Download","↓ Download"],["Upload","↑ Upload"]])}</div>`;
         }
         body+=`<small class="wide">Both speeds use the same unit. Fixed mode shows the top and bottom readings together.</small>`+
@@ -709,10 +714,10 @@ class PixooStudio extends HTMLElement {
           picker(i, "a", "Primary entity") +
           f("aLabel", "Primary label", null, "text", "maxlength=15") +
           picker(i, "b", "Second entity (optional)") +
-          f("bLabel", "Second label", null, "text", "maxlength=15");
+          f("bLabel", "Secondary label", null, "text", "maxlength=15");
       if (s.kind !== "Power off" && s.kind!=="Sound level" && s.kind!=="Effect")
         body += f("style", "Display style", ["Default", "Fixed", "Scroll"]);
-      return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${s.kind === "Power off" ? f("offMinutes", "Display off after (minutes)", null, "number", "min=0 max=1440") + '<small class="wide">Screen only. The device stays powered. In Rotation, use 0 to blank the screen after a display slot. A delay starts on the first visit and keeps running across loops. Save & resume restarts rotation.</small>' : (s.kind==="Sound level" && s.schedule!=="Always" && s.continuous) ? "" : f("duration", "Seconds per slot", null, "number", "min=1 max=600")}${body}</div></section>`;
+      return `<section class="slot ${s.enabled ? "" : "muted"}"><div class="bar"><span class="n">${i + 1}</span>${f("enabled", "Enabled", null, "checkbox")}<div class=grow></div>${i ? btn("up", "↑", i) : ""}${i < c.slots.length - 1 ? btn("down", "↓", i) : ""}${btn("copy", "Duplicate", i)}${c.slots.length > 1 ? btn("remove", "Remove", i, "bad") : ""}</div><div class="grid">${f("kind", "Type", kinds)}${s.kind === "Power off" ? f("offMinutes", "Display off after (minutes)", null, "number", "min=0 max=1440") + '<small class="wide">Screen only. The device stays powered. In Rotation, use 0 to blank the screen after a display slot. A delay starts on the first visit and keeps running across loops. Save & resume restarts rotation.</small>' : (s.kind==="Sound level" && s.schedule!=="Always" && s.continuous) ? "" : f("duration", "Minimum seconds", null, "number", "min=1 max=600")}${body}</div></section>`;
     };
     r.innerHTML = `<style>${css}</style><main><header class="top"><div class=grow><h2>Pixoo Studio</h2><small id=state>16 × 16 · Bluetooth</small></div>${g("active", "Automatic", null, "checkbox")}<button id=save data-action=save class=good>Save</button><button data-action=resume>Save & resume</button><button data-action=reconnect title="Restart the saved rotation without saving edits">Reconnect</button><small id=msg></small></header>
  <section><div class=grid>${g("mode", "Display mode", ["Rotation", "Clock only", "Data only"])}${g("style", "Default style", ["Fixed", "Scroll"])}</div>${g("alerts", "Priority alerts", null, "checkbox")}
@@ -753,7 +758,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.9.1 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.10.0 · Changes apply after saving.</small></footer></main>`;
     const paintEffects=()=>{
     for(const canvas of r.querySelectorAll("canvas[data-effect],canvas[data-motion]")){
       const local=studio||canvas.dataset.motion!==undefined;
@@ -908,8 +913,9 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           tag: "",
           a: "",
           b: "",
-          aLabel: "A",
-          bLabel: "B",
+          aLabel: "",
+          optionalLabels: true,
+          bLabel: "",
         };
       if (k === "place") {
         o.code = "";
@@ -926,12 +932,14 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       if(e.target.getAttribute("list")==="alert-list")this.refreshSensors();
       if (e.target.dataset.search) {
         for(const box of r.querySelectorAll(".entity .results"))box.replaceChildren();
+        e.target.value=settingsAt(this.c,+e.target.dataset.i)[e.target.dataset.search]||"";
         e.target.select();
-        this.results(e.target);
+        this.results(e.target,0,true);
       }
     };
     this.handlekeydown = (e) => {
       if(e.key==="Escape" && e.target.dataset.search){
+        e.target.value=settingsAt(this.c,+e.target.dataset.i)[e.target.dataset.search]||"";
         this.$(e.target.dataset.search+e.target.dataset.i).replaceChildren();
         e.target.blur();
       }
@@ -943,35 +951,37 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
     };
     this.status();
   }
-  results(t) {
-    let i = +t.dataset.i,
-      k = t.dataset.search,
-      s = settingsAt(this.c,i),
-      q = t.value.toLowerCase(),
-      box = this.$(k + i);
-    const ids = Object.keys(this.h.states).filter(
-      (id) => s.kind==="Transfer speed" ?
-        id.startsWith("sensor.") && /^[kKMGT]?i?(bytes?|Bytes?|bits?|B|b)(\/s|ps|\/sec)$/.test(
-          String(this.h.states[id].attributes.unit_of_measurement||"").replaceAll(" ","")) :
-        k !== "tracker" || /^(person|device_tracker)\./.test(id),
-    );
-    let list = ids.filter((id) =>
-      (id + " " + (this.h.states[id].attributes.friendly_name || ""))
-        .toLowerCase()
-        .includes(q),
-    );
-    box.innerHTML =
-      (k === "b" ? btn("clear", "Clear second entity", i) : "") +
-      list
-        .slice(0, 60)
-        .map(
-          (id) =>
-            `<button data-index="${i}" data-action="pick" data-key="${k}" data-id="${esc(id)}">${esc(this.h.states[id].attributes.friendly_name || id)}<br><small>${esc(id)}${s.kind==="Transfer speed"?" · "+esc(this.h.states[id].state)+" "+esc(this.h.states[id].attributes.unit_of_measurement):""}</small></button>`,
-        )
-        .join("") +
-      `<small>${list.length} matches · refine to narrow results</small>`;
-    if (t.value !== (s[k] || "")) {
-      s[k] = t.value.trim();
+  results(t, page=0, opening=false) {
+    const i=+t.dataset.i, k=t.dataset.search, slot=settingsAt(this.c,i);
+    const box=this.$(k+i), speed=slot.kind==="Transfer speed", states=this.h.states;
+    const query=opening && t.value===slot[k] ? "" : t.value.trim();
+    const words=normalizeSearch(query).split(/\s+/);
+    const matches=[];
+    for(const [id,state] of Object.entries(states)){
+      const attrs=state.attributes||{}, unit=attrs.unit_of_measurement||"";
+      if(speed && !rateUnit(unit) && attrs.device_class!=="data_rate")continue;
+      if(k==="tracker" && !/^(person|device_tracker)\./.test(id))continue;
+      const name=attrs.friendly_name||id;
+      const platform=this.h.entities?.[id]?.platform||"";
+      const haystack=normalizeSearch([id,name,platform,unit].join(" "));
+      if(words.every(w=>haystack.includes(w)))matches.push({id,name,unit,state:state.state,platform});
+    }
+    matches.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+    const total=matches.length, size=100;
+    page=Math.max(0,Math.min(page,Math.ceil(total/size)-1));
+    const start=page*size,end=Math.min(total,start+size);
+    const nav=(label,n)=>'<button data-action="entityPage" data-index="'+i+'" data-key="'+k+'" data-page="'+n+'">'+label+'</button>';
+    box.innerHTML=(k==="b"?btn("clear","Clear second entity",i):"")+
+      '<small>'+(total?(start+1)+'–'+end+' of '+total:'No matching entities')+'</small>'+
+      (page?nav("Previous 100",page-1):"")+
+      matches.slice(start,end).map(({id,name,unit,state,platform})=>
+        '<button data-index="'+i+'" data-action="pick" data-key="'+k+'" data-id="'+esc(id)+'">'+esc(name)+
+        '<br><small>'+esc(id)+(platform?' · '+esc(platform):'')+
+        (speed?' · '+esc(state)+' '+(rateUnit(unit)?esc(unit):'· Select input unit'):'')+'</small></button>').join("")+
+      (end<total?nav("Next "+Math.min(size,total-end),page+1):"");
+    box.scrollTop=0;
+    if(!opening && !speed && states[t.value.trim()] && t.value!==(slot[k]||"")){
+      slot[k]=t.value.trim();
       this.dirty();
     }
   }
@@ -981,6 +991,12 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
     this.render();this.dirty()
   }
   async action(a, i, t) {
+    if(a==="entityPage"){
+      const input=this.shadowRoot.querySelector('[data-search="'+t.dataset.key+'"][data-i="'+i+'"]');
+      this.results(input,+t.dataset.page,true);
+      this.$(t.dataset.key+i).querySelector('button[data-action="pick"]')?.focus({preventScroll:true});
+      return;
+    }
     if(a==="face"){this.showFaces=i;this.selectFace(i,+t.dataset.face);return}
     const c = this.c,
       l = c.slots;
@@ -1171,8 +1187,12 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         let j = i + (a === "up" ? -1 : 1);
         [l[i], l[j]] = [l[j], l[i]];
       }
-      if (a === "pick") settingsAt(c,i)[t.dataset.key] = t.dataset.id;
-      if (a === "clear") l[i].b = "";
+      if (a === "pick") {
+        const obj=settingsAt(c,i), key=t.dataset.key;
+        if(obj[key]!==t.dataset.id)delete obj[key+"InputUnit"];
+        obj[key]=t.dataset.id;
+      }
+      if (a === "clear") {l[i].b = "";delete l[i].bInputUnit;}
       this.render();
       this.dirty();
       if (a==="addNotice")

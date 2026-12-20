@@ -40,9 +40,9 @@ A **slot** is one item in the display schedule. You can use the same type severa
 
 Use **+ Add slot** to start a new item or **Duplicate** to copy one. Move items with **↑** and **↓**. Clear **Enabled** to skip an item without losing its settings. **Remove** deletes a slot. Keep at least one slot and press **Save** or **Save & apply** after editing.
 
-- **Seconds per slot** accepts 1–600 seconds. A one-second slot is valid. Bluetooth transfers and network requests can affect timing.
+- **Minimum seconds** accepts 1–600 seconds. A one-second slot is valid. Bluetooth transfers and network requests can affect timing.
 - **Rotation** plays enabled slots in order. **Clock only** includes local and world clocks. **Data only** includes Weather, Countdown and Entities.
-- **Display style** is independent for every content slot and notification. **Default** follows the global setting. **Fixed** and **Scroll** override it. Notifications start in Fixed. Display off is a control with no content. Clocks, weather and notices scroll as graphics to preserve colors and icons, using more Bluetooth traffic. Allow several seconds for a full pass. Entities and countdowns use scrolling text.
+- **Display style** is independent for every content slot and notification. **Default** follows the global setting. **Fixed** and **Scroll** override it. Notifications start in Fixed. Display off is a control with no content. Clocks, weather and notices scroll as graphics to preserve colors and icons, using more Bluetooth traffic. Scrolling completes one full pass before rotation advances, even if it takes longer than the minimum. Text uses a snapshot of the value at the start of the pass. Each column travels over Bluetooth, so longer messages and slower connections take more time. The final view stays visible for any remaining time. Priority interruptions and scheduled stops still apply.
 - **Automatic** starts or pauses the controller. Pausing stops new sends and can leave the last frame on the display.
 
 ## Clocks
@@ -87,7 +87,7 @@ A **Weather** slot puts the condition icon above the **blue low on the left** an
 | Both | Today, then tomorrow |
 | All | Now, today, then tomorrow |
 
-The available views share the slot duration. For example, **Both** in an eight-second slot gives each forecast about four seconds. Enable **Show city code** for a compact icon with a location label. Use **Code override** to change the label for that slot.
+The available views share the slot duration with at least one second per fixed view or a full pass per scrolling view. For example, **Both** in an eight-second slot gives each forecast about four seconds. Enable **Show city code** for a compact icon with a location label. Use **Code override** to change the label for that slot.
 
 ### Weather sources
 
@@ -114,12 +114,12 @@ At the target time the display shows **DONE**. The slot stays in the rotation un
 
 ## Entities
 
-Show one or two current Home Assistant states on a single screen. The selector searches the active installation by friendly name or entity ID. Entities from newly added integrations become searchable once they have a state in Home Assistant.
+Show one or two current Home Assistant states on a single screen. Browse all states available to the panel in pages of 100. Search by name, ID, unit or integration when available. Choose a result to apply it. Disabled entities without states are absent. Labels are optional. The previous default label pair A and B is cleared on upgrade. Entities from newly added integrations become searchable once they have a state in Home Assistant.
 
 **Example — indoor and outdoor temperature**
 
 1. Add an **Entities** slot and choose your indoor sensor as **Primary entity**. Set **Primary label** to `I`.
-2. Choose the outdoor sensor as **Second entity** and set **Second label** to `O`.
+2. Choose the outdoor sensor as **Second entity** and set **Secondary label** to `O`.
 3. Select **Fixed** and save. Indoor temperature appears in amber above outdoor temperature in blue.
 
 Fixed rows fit about four characters. Short numbers can include the first letter of a label. Longer values can take the whole row. **Scroll** includes longer labels and available units. Use **Clear second entity** for a single reading.
@@ -142,7 +142,7 @@ The display uses `divoom.off` and stays asleep across saves and Home Assistant r
 
 ## Standalone effects
 
-Choose **Rotation → + Add slot → Type → Effect**. New slots default to **Effect source → Pixoo microphone**. Choose **Microphone effect** 1–12 and set **Seconds per slot**. The built-in microphone reacts to nearby sound and continues working with the panel closed. Music visualizer can stay disabled.
+Choose **Rotation → + Add slot → Type → Effect**. New slots default to **Effect source → Pixoo microphone**. Choose **Microphone effect** 1–12 and set **Minimum seconds**. The built-in microphone reacts to nearby sound and continues working with the panel closed. Music visualizer can stay disabled.
 
 Choose **Studio animations** for K.I.T.T. and the other custom designs. Existing slots keep their previous source. The Pixoo microphone cannot drive Studio animations through the current Bluetooth integration. Use **Test on Pixoo · 5s** to preview it, then **Save & apply**. All seven animations work without a player.
 
@@ -166,12 +166,12 @@ Use **Automatic** with **Rotation** or **Data only**. Existing slots keep **Ever
 
 ## Transfer speed
 
-Choose **Rotation → + Add slot → Type → Transfer speed**. Search by entity ID or name. Each result includes its current reading and unit. Pixoo Studio lists Home Assistant sensors with supported rate units, including those from UniFi, a NAS, Transmission or NZBGet when available. Cumulative traffic totals in GB are excluded.
+Choose **Rotation → + Add slot → Type → Transfer speed**. Search by entity ID or name. Each result includes its current reading and unit. Pixoo Studio lists Home Assistant sensors with supported rate units, including those from UniFi, a NAS, Transmission or NZBGet when available. Cumulative traffic totals in GB are excluded. Both pickers also detect the data_rate device class. Select an input unit for each source if its rate unit is missing or unrecognized. Only numeric entity states can be converted.
 
 - Pick a primary sensor and optionally a second one. Either can measure any direction. Choose **Clear second entity** in the second search box to switch back.
 - Enter up to three letters or digits in each **Code**. Use **Arrow** to mark download or upload, or leave it off. This label does not change the sensor reading.
 - Choose one **Display unit** for the slot. Both readings are converted separately. For example, 80 Mbit/s becomes 10 MB/s.
-- **Fixed** shows both codes and values together, first in cyan and second in amber, with white values. Empty codes default to A and B. The shared unit appears in the panel. Single readings retain the unit on screen.
+- **Fixed** shows both codes and values together, first in cyan and second in amber, with white values. Blank codes stay blank. The shared unit appears in the panel. Single readings retain the unit on screen.
 - **Scroll** includes each code, optional DL or UL, value and unit. Fixed readings refresh once a second from the latest Home Assistant states. LOW and HIGH indicate out-of-range values.
 - **Hide when idle** suppresses zero values. A hidden or unavailable reading shows as two dashes if its partner is active. The slot is skipped if neither reading is available.
 

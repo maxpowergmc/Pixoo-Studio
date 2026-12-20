@@ -1,3 +1,10 @@
+# 1.10.0
+
+- Browse all available states by page and search across names, IDs, units and available integration names.
+- Detect transfer rates by unit or data_rate class for either source. Support separate input units when needed.
+- Clear the old default A/B label pair and leave blank labels and codes empty.
+- Finish scrolling before rotating. Keep fixed content visible for its minimum duration after transmission.
+
 # 1.9.1
 
 - Use the built-in Pixoo microphone directly in an Effect slot with any of 12 native presets.

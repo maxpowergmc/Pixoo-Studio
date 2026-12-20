@@ -737,3 +737,24 @@ def shift_frame(packet, offset):
         shifted = (row >> (offset * bits)) | (row << ((18 - offset) * bits))
         result.extend((shifted & mask).to_bytes(stride, "little"))
     return result
+
+
+def marquee(text, rgb):
+    """Yield every 16-column viewport, keeping the final glyph fully visible."""
+    symbols = {"|":"22222", "%":"51245", "_":"00007", "b":"44655", "i":"20222",
+               ",":"00024", "=":"07070", "(": "24442", ")":"21112",
+               "@":"25743", "#":"57575", "'":"22000", "*":"05250"}
+    columns = []
+    for char in clean(text):
+        glyph = symbols.get(char, FONT.get(char.upper(), FONT["?"]))
+        columns.extend([[int(row) >> bit & 1 for row in glyph] for bit in (2,1,0)])
+        columns.append([0]*5)
+    columns = columns[:-1]
+    if len(columns) < 16:
+        columns = [[0]*5]*((16-len(columns))//2) + columns
+    for start in range(max(1, len(columns)-15)):
+        grid = [[0]*16 for _ in range(16)]
+        for x,col in enumerate(columns[start:start+16]):
+            for y,on in enumerate(col):
+                grid[3+y*2][x] = grid[4+y*2][x] = on
+        yield pixels(grid, [rgb, [0,0,0], [0,0,0]])

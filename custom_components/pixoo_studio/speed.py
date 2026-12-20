@@ -8,18 +8,20 @@ UNITS = ("MB/s", "kB/s", "MiB/s", "KiB/s", "GB/s", "Mbit/s", "Gbit/s", "B/s")
 
 def factor(unit):
     """Bytes per second per source unit. Case distinguishes b from B."""
-    match = re.fullmatch(r"([kKMGT]?)(i?)(bytes?|Bytes?|bits?|B|b)(?:/s|ps|/sec)", str(unit).replace(" ", ""))
+    match = re.fullmatch(r"([kKmMgGtTpPeEzZyY]?)([iI]?)([bB]|(?i:bytes?|bits?))(?i:(?:/|p|per)(?:s|sec|second)s?)", re.sub(r"\s+", "", str(unit)))
     if not match:
         return None
     prefix, binary, size = match.groups()
-    scale = (1024 if binary else 1000) ** (" KMGT".index(prefix.upper()) if prefix else 0)
-    return scale / 8 if size == "b" or size.startswith("bit") else scale
+    scale = (1024 if binary else 1000) ** (" KMGTPEZY".index(prefix.upper()) if prefix else 0)
+    return scale / 8 if size == "b" or size.lower().startswith("bit") else scale
 
 
-def rate(state, slot):
+def rate(state, slot, key="a"):
     if state is None:
         return None
     scale = factor(state.attributes.get("unit_of_measurement"))
+    if not scale and state.attributes.get("device_class") == "data_rate":
+        scale = factor(slot.get(key+"InputUnit"))
     if not scale:
         return None
     try:
@@ -58,7 +60,7 @@ def readout(value, unit):
 
 def readings(states, slot):
     """Keep row positions stable when just one source is unavailable."""
-    values = tuple(rate(states.get(slot[key]), slot) for key in ("a", "b") if slot.get(key))
+    values = tuple(rate(states.get(slot[key]), slot, key) for key in ("a", "b") if slot.get(key))
     return values if any(v is not None for v in values) else None
 
 
@@ -97,7 +99,7 @@ def transfer_frame(values, slot):
     parts = []
     for row, value in enumerate(values):
         key = "ab"[row]
-        label = slot.get(key+"Code", "").upper() or key.upper()
+        label = slot.get(key+"Code", "").upper()
         direction = slot.get(key+"Direction", "None")
         marker = {"Download": "DL ", "Upload": "UL ", "None": ""}[direction]
         digits = format_rate(value) if value is not None else "--"

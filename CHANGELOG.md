@@ -1,3 +1,9 @@
+# 1.13.0
+
+- Show °C and °F on fixed and scrolling temperature rows and mark the forecast unit.
+- Display every matching entity in one scrollable list.
+- Support automation runs as a doorbell notification source, alongside binary sensors and events.
+
 # 1.12.0
 
 - Set independent blinking and alternating colors for the doorbell label and icon.

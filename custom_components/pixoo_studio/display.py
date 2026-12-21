@@ -106,6 +106,9 @@ def frame(rows, alarm=False, value_rgb=None):
         base[18:21] = value_rgb
     buf = [0] * 64
     for i, line in enumerate(rows[:2]):
+        degrees = line.endswith(("°C","°F"))
+        if degrees:
+            line = line[:-2] + line[-1]
         s, dot = glyphs(line)
         # Keep leading spaces used to align values.
         if len(line.replace(".", "")) == 4 and line.isascii():
@@ -113,6 +116,11 @@ def frame(rows, alarm=False, value_rgb=None):
             dot = line.find(".") - 1
         color = 3 if alarm else i + 1
         y = 5 if len(rows) == 1 else i * 8 + 1
+        if degrees:
+            y += 1
+            for top in (y-2, y-1):
+                buf[4*top+2] |= color << 6
+                buf[4*top+3] |= color
         for j, c in enumerate(s[:4]):
             for k, b in enumerate(FONT.get(c, FONT["?"])):
                 buf[4 * (y + k) + j] = color * sum(
@@ -596,7 +604,7 @@ COMPACT = {
 }
 
 
-def sky(icon, hi, lo, code=""):
+def sky(icon, hi, lo, code="", unit="°C"):
     g = [[0] * 16 for _ in range(16)]
     code = clean(code).upper()[:3]
     if icon not in ICONS:
@@ -604,13 +612,17 @@ def sky(icon, hi, lo, code=""):
     if code:
         art = COMPACT[icon]
         x0, y0 = 0, 1
-        draw(g, 17 - 4 * len(code), 3, code, 3)
+        draw(g, 17 - 4 * len(code), 4, code, 3)
     else:
         art = WIDE.get(icon, ICONS[icon])
         x0, y0 = (16 - len(art[0])) // 2, (10 - len(art)) // 2
     for y, bits in enumerate(art):
         for x, v in enumerate(bits):
             g[y0 + y][x0 + x] = int(v)
+    # The upper-right 3 by 3 pixels are clear of both icon layouts.
+    for y, bits in enumerate(("111","110","100") if unit == "°F" else ("111","100","111")):
+        for x, pixel in enumerate(bits):
+            g[y][13+x] = int(pixel)
     for x, val, c in ((0, lo, 3), (9, hi, 2)):
         n = str(round(val)) if val is not None else "--"
         if len(n) == 3 and n.startswith("1"):
@@ -726,7 +738,7 @@ def weather(resp, today, s, place):
             icon = condition(daily["weather_code"][i], daily["wind_speed_10m_max"][i])
         out.append(
             (
-                sky(icon, hi, lo, s.get("resolved", "") if s.get("showCode") else ""),
+                sky(icon, hi, lo, s.get("resolved", "") if s.get("showCode") else "", s.get("tempUnit", "°C")),
                 place
                 + " · "
                 + {-1: "Now", 0: "Today", 1: "Tomorrow"}[off]
@@ -760,7 +772,9 @@ def marquee(text, rgb):
                ",":"00024", "=":"07070", "(": "24442", ")":"21112",
                "@":"25743", "#":"57575", "'":"22000", "*":"05250"}
     columns = []
-    for char in clean(text):
+    # Preserve the degree symbol through ASCII normalization.
+    symbols["°"] = "66000"
+    for char in "°".join(clean(part) for part in text.split("°")):
         glyph = symbols.get(char, FONT.get(char.upper(), FONT["?"]))
         columns.extend([[int(row) >> bit & 1 for row in glyph] for bit in (2,1,0)])
         columns.append([0]*5)

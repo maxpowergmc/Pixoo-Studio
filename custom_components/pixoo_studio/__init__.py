@@ -11,7 +11,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.core import callback
 from homeassistant.util import slugify
-from .units import SCALES, storage_value, temperature
+from .units import SCALES, storage_value, temperature, temperature_unit
 from .local import local_weather
 from .speed import factor, UNITS, readings, transfer_frame
 from .effects import EFFECTS, KITT, motion_frame
@@ -98,8 +98,8 @@ def validate_notice(rule):
     require(rule.get("trigger") in ("Increase", "Decrease", "Change", "On", "Equals", "Doorbell"),
             "Choose a notification trigger")
     if rule["trigger"] == "Doorbell":
-        require(rule["source"].startswith(("binary_sensor.", "event.")),
-                "Choose a doorbell press binary sensor or event")
+        require(rule["source"].startswith(("binary_sensor.", "event.", "automation.")),
+                "Choose a doorbell press sensor, event or automation")
         for part in ("text", "icon"):
             require(rule.get(part+"Effect", "Steady") in ("Steady", "Blink", "Alternate", "Both"),
                     "Choose a doorbell effect")
@@ -123,6 +123,21 @@ def validate_notice(rule):
 
 def rang(rule, old, new):
     """Use only the selected button. Reject restores, stale events and releases."""
+    if rule["source"].startswith("automation."):
+        if old.state != "on" or new.state != "on":
+            return False
+        previous = old.attributes.get("last_triggered")
+        current = new.attributes.get("last_triggered")
+        if not current or previous == current:
+            return False
+        try:
+            def stamp_of(v):
+                return v if isinstance(v, datetime) else datetime.fromisoformat(v)
+            stamp = stamp_of(current)
+            return (stamp.tzinfo is not None and abs(time.time()-stamp.timestamp()) <= 30
+                    and (not previous or stamp > stamp_of(previous)))
+        except (ValueError, TypeError, OverflowError):
+            return False
     if old.state == new.state or new.state in ("unknown", "unavailable", ""):
         return False
     if rule["source"].startswith("binary_sensor."):
@@ -669,12 +684,24 @@ class Studio:
             raw_unit = state.attributes.get("unit_of_measurement") or ""
             unit = clean(raw_unit)
             target_temp = s.get(k + "Temp", "Original")
-            if target_temp != "Original":
-                val = temperature(val, raw_unit, target_temp)
+            source = temperature_unit(raw_unit, state.attributes.get("device_class"))
+            if source or target_temp != "Original":
+                chosen = source if target_temp == "Original" else target_temp
+                val = temperature(val, source, chosen)
                 if val is None:
                     rows.append("--")
                     continue
-                unit = target_temp[-1]
+                digits = fmt(val)
+                words.append((label + " " + digits + chosen).strip())
+                if len(digits.replace(".", "")) > 3:
+                    digits = str(round(val))
+                if len(digits) > 3 and "." not in digits:
+                    rows.append(("LOW" if val < 0 else " HI") + chosen)
+                else:
+                    width = len(digits.replace(".", ""))
+                    prefix = label[:1] if width < 3 else ""
+                    rows.append(prefix + digits.rjust(3-len(prefix)+int("." in digits)) + chosen)
+                continue
             target_unit = s.get(k + "Storage", "Original")
             if target_unit != "Original":
                 digits = storage_value(val, unit, target_unit)
@@ -1388,7 +1415,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.12.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.13.0"
 
 
 async def async_setup(hass, config):

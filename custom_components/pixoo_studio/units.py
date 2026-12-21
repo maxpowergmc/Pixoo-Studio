@@ -28,6 +28,15 @@ def storage_value(value, source, target):
     return text.rstrip("0").rstrip(".") if precision else text
 
 
+def temperature_unit(unit, device_class=None):
+    raw = "".join(str(unit).split()).upper()
+    if raw in ("°C", "℃", "CELSIUS") or (raw == "C" and device_class == "temperature"):
+        return "°C"
+    if raw in ("°F", "℉", "FAHRENHEIT") or (raw == "F" and device_class == "temperature"):
+        return "°F"
+    return "K" if raw == "K" else None
+
+
 def temperature(value, source, target):
     if value is None:
         return None
@@ -45,4 +54,6 @@ def temperature(value, source, target):
         c = n
     else:
         return None
+    if target == "K":
+        return c + 273.15
     return c * 1.8 + 32 if target == "°F" else c

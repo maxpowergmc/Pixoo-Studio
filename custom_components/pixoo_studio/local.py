@@ -66,7 +66,7 @@ async def local_weather(studio, slot, config, icon_only):
             continue
         icon = current if offset<0 else ICONS.get(day.get("condition"),"Unknown")
         picture = sky("Clear" if icon=="Night" else icon, degrees(day.get("temperature")),
-                      degrees(day.get("templow")), code if slot.get("showCode") else "")
+                      degrees(day.get("templow")), code if slot.get("showCode") else "", slot.get("tempUnit", "°C"))
         out.append((picture,"Home · "+{-1:"Now",0:"Today",1:"Tomorrow"}[offset]+" · "+icon))
     if not out:
         raise ValueError("Daily forecast unavailable")

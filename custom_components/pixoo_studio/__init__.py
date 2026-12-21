@@ -100,6 +100,14 @@ def validate_notice(rule):
     if rule["trigger"] == "Doorbell":
         require(rule["source"].startswith(("binary_sensor.", "event.")),
                 "Choose a doorbell press binary sensor or event")
+        for part in ("text", "icon"):
+            require(rule.get(part+"Effect", "Steady") in ("Steady", "Blink", "Alternate", "Both"),
+                    "Choose a doorbell effect")
+            color = rule.get(part+"Alt", "#ffba00")
+            require(isinstance(color, str) and re.fullmatch("#[0-9a-fA-F]{6}", color),
+                    "Choose a second doorbell color")
+        require(rule.get("ringSpeed", "Normal") in ("Slow", "Normal", "Fast"),
+                "Check the doorbell interval")
         require(isinstance(rule.get("ringType", ""), str), "Check the ring event type")
     require(rule["trigger"] != "Equals" or rule.get("match", "").strip(), "Enter a target state")
     require(number(rule.get("duration"), 1, 600), "Notification duration must be 1–600 seconds")
@@ -172,6 +180,24 @@ def notice_frame(rule, state):
         icon = "".join(rule["iconColor"][1:] if pixel != "000000" else pixel
                        for pixel in re.findall(".{6}", icon))
     return image_countdown(icon, label, list(bytes.fromhex(rule["textColor"][1:])), right=True)
+
+
+def ring_frame(rule, state, phase):
+    """Preserve the original artwork and apply effects to a temporary copy."""
+    view = rule.copy()
+    for part in ("text", "icon"):
+        mode = rule.get(part + "Effect", "Steady")
+        blink = mode in ("Blink", "Both")
+        if blink and phase % 2:
+            color = "#000000"
+        elif mode in ("Alternate", "Both") and (phase // (2 if blink else 1)) % 2:
+            color = rule.get(part + "Alt", "#ffba00")
+        else:
+            continue
+        view[part + "Color"] = color
+        if part == "icon":
+            view["tint"] = True
+    return notice_frame(view, state)
 
 
 def in_rotation(rule, value, received):
@@ -838,12 +864,65 @@ class Studio:
             value = readings(self.h.states, slot)
         return .01
 
+    async def ring_animation(self, rule, state, scroll):
+        interval = {"Slow": 1.0, "Normal": .75, "Fast": .5}[rule.get("ringSpeed", "Normal")]
+        modes = [rule.get(part+"Effect", "Steady") for part in ("text", "icon")]
+        phases = 4 if "Both" in modes else 2
+        packets = [ring_frame(rule, state, i) for i in range(phases)]
+        # Advance only after a successful transfer. A slow link stretches the pass.
+        offset = 0
+        phase = 0
+        last = None
+        start = None
+        while not self.wake.is_set():
+            packet = shift_frame(packets[phase % phases], offset)
+            if packet != last:
+                await self.send("raw", raw=packet)
+                last = packet
+            now = time.monotonic()
+            if start is None:
+                start = now
+                end = start + max(rule["duration"], phases * interval)
+                next_phase = start + interval
+                next_column = start + .45
+            moving = scroll and offset < 18
+            if now >= end and not moving and phase >= phases - 1:
+                break
+            deadline = min(next_phase, next_column) if moving else next_phase
+            if not moving and phase >= phases - 1:
+                deadline = min(deadline, end)
+            try:
+                await self.wait(max(.01, deadline - now))
+            except TimeoutError:
+                pass
+            now = time.monotonic()
+            if now >= end and not moving and phase >= phases - 1:
+                break
+            if now >= next_phase:
+                phase += 1
+                next_phase = now + interval
+            if moving and now >= next_column:
+                offset += 1
+                next_column = now + .2
+        if self.wake.is_set():
+            return .01
+        # Always finish with both the original icon and message visible.
+        if last != packets[0]:
+            await self.send("raw", raw=packets[0])
+            return .5
+        return .01
+
     async def show_notice(self, c, key, rule, entity):
         self.last_notice = key
         self.status = "Test notification" if key == -1 else f"Notification {key+1}"
-        packet = notice_frame(rule, entity.state)
         style = rule.get("style", "Fixed")
-        if (c["style"] if style == "Default" else style) == "Scroll":
+        scroll = (c["style"] if style == "Default" else style) == "Scroll"
+        if rule["trigger"] == "Doorbell" and any(
+            rule.get(part+"Effect", "Steady") != "Steady" for part in ("text", "icon")
+        ):
+            return await self.ring_animation(rule, entity.state, scroll)
+        packet = notice_frame(rule, entity.state)
+        if scroll:
             return await self.scroll_frame(packet, rule["duration"])
         await self.send("raw", raw=packet)
         return rule["duration"]
@@ -1309,7 +1388,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.11.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.12.0"
 
 
 async def async_setup(hass, config):

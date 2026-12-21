@@ -66,6 +66,19 @@ function noticeText(ctx,n,value){
     for(let x=0;x<3;x++)if(+bits & (4>>x))ctx.fillRect(17-label.length*4+j*4+x,11+y,1,1);
   }));
 }
+function ringView(n,phase){
+  const view={...n};
+  for(const part of ["text","icon"]){
+    const mode=n[part+"Effect"];
+    const blink=mode==="Blink"||mode==="Both";
+    if(blink && phase%2)view[part+"Color"]="#000000";
+    else if((mode==="Alternate"||mode==="Both") && Math.floor(phase/(blink?2:1))%2)
+      view[part+"Color"]=n[part+"Alt"];
+    else continue;
+    if(part==="icon")view.tint=true;
+  }
+  return view;
+}
 function paintNotice(canvas,n,states){
   const ctx=canvas.getContext("2d");
   ctx.fillStyle="#000";ctx.fillRect(0,0,16,16);
@@ -388,6 +401,7 @@ class PixooStudio extends HTMLElement {
   }
   disconnectedCallback() {
     this.stopMic();
+    this.stopRingPreview?.();
     clearInterval(this.timer);
     this.timer = null;
   }
@@ -438,6 +452,7 @@ class PixooStudio extends HTMLElement {
     this.$("save").textContent = "Save & apply";
   }
   render() {
+    this.stopRingPreview?.();
     const r = this.shadowRoot,
       c = this.c,
       opened = r.querySelector("details:not([data-gallery]):not(#sources)[open]") != null;
@@ -502,6 +517,22 @@ class PixooStudio extends HTMLElement {
       const auto=n.trigger==="On"?"While on":n.trigger==="Equals"?"While matched":
         n.trigger==="Increase" && n.counter?"Above zero":"After trigger";
       const i=-2-index, f=(...args)=>field(i,...args);
+      let effects="";
+      if(n.trigger==="Doorbell"){
+        const choices=[["Steady","Steady"],["Blink","Blink"],["Alternate","Alternate colors"],["Both","Blink + colors"]];
+        n.ringSpeed??="Normal";
+        for(const [part,title] of [["text","Text"],["icon","Icon"]]){
+          const mode=n[part+"Effect"]??="Steady";
+          n[part+"Alt"]??="#ffba00";
+          effects+=f(part+"Effect",title+" effect",choices);
+          if(mode==="Alternate" || mode==="Both")
+            effects+=f(part+"Alt",title+" second color",null,"color");
+        }
+        if(n.textEffect!=="Steady"||n.iconEffect!=="Steady"){
+          effects+=f("ringSpeed","Step interval",[["Slow","1 second"],["Normal","0.75 seconds"],["Fast","0.5 seconds"]]);
+          effects+='<div class="bar">'+btn("ringPreview","Preview effect",i)+'</div>';
+        }
+      }
       return `<section class="notice ${n.enabled?"":"muted"}">
         <div class=bar><span class=n>${index+1}</span>${f("enabled","Enabled",null,"checkbox")}
         <small class=grow role=status id="test${i}"></small>${btn("testNotice","Test on Pixoo",i)}${btn("deleteNotice","Remove",i,"bad")}</div>
@@ -526,7 +557,7 @@ class PixooStudio extends HTMLElement {
         ${f("icon","Icon",[...Object.keys(noticeIcons),...(n.custom?["Custom"]:[])])}
         ${n.counter?"":f("label","Short label",null,"text",'maxlength="4" placeholder="Optional"')}
         ${f("textColor","Text color",null,"color")}
-        ${n.tint?f("iconColor","Icon color",null,"color"):""}</div>
+        ${n.tint?f("iconColor","Icon color",null,"color"):""}${effects}</div>
         <div class=bar>
         <label class=upload>Upload icon<input type=file accept="image/png,image/jpeg,image/webp" data-notice-upload="${index}"></label>
         ${btn("drawNotice","Draw icon",i)}${btn("editNotice","Edit icon",i)}
@@ -773,7 +804,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
  ${c.notifications.map(notice).join("")}</section>
  <section><div class=bar><h3>Saved cities · ${city.length}</h3></div>${c.cities.map((x, i) => `<div class=bar><span class=grow>${esc(x.name)} · ${esc(x.region)} <small>${esc(x.zone)}</small></span><label>Code<input style="width:68px" maxlength=3 data-city="${i}" value="${esc(codeFor(x))}"></label>${btn("forget", "Remove", i)}</div>`).join("")}
  <div class=bar><input class=grow id=query style="min-width:140px" placeholder="Search a city">${btn("find", "Search")}</div><div style="margin-top:8px">${btn("ip", "Find my city by IP")}<br><small>One-time server lookup via GeoJS. It sees the server’s public IP. Verify the suggestion before adding it. A VPN may change the result.</small></div><div class=results id=found></div><small>Search sends the city name to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · GeoNames. Saved cities work with weather and world clocks.</small></section>
- <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.11.0 · Changes apply after saving.</small></footer></main>`;
+ <div class=bar><h3 class=grow>Rotation · ${c.slots.length} slots</h3>${btn("add", "+ Add slot", "", "good")}</div>${c.slots.map(slot).join("")}<div class=bar>${btn("add", "+ Add slot", "", "good")}<span class=grow></span>${btn("save", "Save & apply", "", "good")}</div><footer><small>Pixoo Studio 1.12.0 · Changes apply after saving.</small></footer></main>`;
     const paintEffects=()=>{
     for(const canvas of r.querySelectorAll("canvas[data-effect],canvas[data-motion]")){
       const local=studio||canvas.dataset.motion!==undefined;
@@ -897,6 +928,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
       if(k==="family"&&i>=0&&o.family==="Native")o.liveMic=false;
       if(k==="visual"||k==="motion")o[k]=Number(t.value);
       if(i < -1){
+        this.stopRingPreview?.();
         if(k==="trigger" && o.trigger==="Doorbell"){
           Object.assign(o,{priority:true,counter:false,repeat:"Off",label:o.label||"DOOR"});
           if(!/^(event|binary_sensor)\./.test(o.source))o.source="";
@@ -905,7 +937,7 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
           o.image=o.icon==="Custom"?o.custom:noticeBitmap(o.icon);
           o.tint=false;
         }
-        if(["icon","tint","trigger","quiet","counter","repeat"].includes(k))this.render();
+        if(["icon","tint","trigger","quiet","counter","repeat","iconEffect","textEffect"].includes(k))this.render();
         else paintNotice(r.querySelector('canvas[data-notice="'+(-i-2)+'"]'),o,this.h.states);
         this.dirty();
         return;
@@ -1041,6 +1073,22 @@ ${g("changeTo","New brightness %",null,"number","min=1 max=100")}
         await this.call("test_effect",{engine,visual,motion,family,liveMic,effectCount:c.effectCount,palettes:c.palettes});
         const feedback=this.$("effectStatus");
         if(feedback)feedback.textContent="Test queued";
+        return;
+      }
+      if(a==="ringPreview"){
+        this.stopRingPreview?.();
+        const n=settingsAt(c,i);
+        const canvas=this.shadowRoot.querySelector('canvas[data-notice="'+(-i-2)+'"]');
+        let phase=0;
+        const timer=setInterval(()=>{
+          if(++phase>=4){this.stopRingPreview();return}
+          paintNotice(canvas,ringView(n,phase),this.h.states);
+        },{Slow:1000,Normal:750,Fast:500}[n.ringSpeed]);
+        this.stopRingPreview=()=>{
+          clearInterval(timer);
+          paintNotice(canvas,n,this.h.states);
+          this.stopRingPreview=null;
+        };
         return;
       }
       if (a === "testNotice") {

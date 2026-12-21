@@ -209,6 +209,10 @@ The panel uses the phone or computer microphone. The Pixoo Bluetooth integration
 3. Keep **Interrupt rotation** enabled. The default bell and DOOR label can be customized. **In rotation** starts at Off for this trigger. Choose After trigger to repeat it.
 4. Save, try **Test on Pixoo**, then press the physical button. The test only checks display output.
 
+**Text effect** and **Icon effect** work independently. Choose **Steady**, **Blink**, **Alternate colors** or **Blink + colors**. Existing rules stay steady until you change them. For a readable alert, leave the bell steady and blink the DOOR label in two colors. The first color comes from **Text color** or the original icon. To choose a different first icon color, enable **Single icon color**.
+
+Choose a **Step interval** of 0.5, 0.75 or 1 second. **Preview effect** shows four steps in the panel. **Test on Pixoo** uses the actual display style. Animated alerts run for at least one effect cycle and finish with the original colors visible. The same effect applies to repeats in rotation. Bluetooth timing may vary.
+
 The rule responds to an off-to-on transition or a fresh event timestamp. It ignores repeated timestamps and restored events older than 30 seconds. Delivery depends on Home Assistant receiving the press and the Bluetooth link. Quiet hours, pause and display off still apply. The hub alone may not expose an individual press entity.
 
 **In rotation** includes notices at the end of each pass in Rotation mode, independently of **Interrupt rotation**. Each appearance uses the current entity value, icon, style and duration. Quiet hours and disabled rules are respected.

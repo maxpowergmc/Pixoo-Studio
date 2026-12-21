@@ -1,3 +1,8 @@
+# 1.12.0
+
+- Set independent blinking and alternating colors for the doorbell label and icon.
+- Preview four steps in the panel or test the alert on the Pixoo. Existing doorbell rules stay steady.
+
 # 1.11.0
 
 - Choose storage and temperature units independently for both entity rows.

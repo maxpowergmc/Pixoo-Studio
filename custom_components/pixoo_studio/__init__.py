@@ -11,6 +11,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.core import callback
 from homeassistant.util import slugify
+from .units import SCALES, storage_value, temperature
 from .local import local_weather
 from .speed import factor, UNITS, readings, transfer_frame
 from .effects import EFFECTS, KITT, motion_frame
@@ -94,8 +95,12 @@ def validate_notice(rule):
     require(re.fullmatch(r"[a-z0-9_]+[.][a-z0-9_]+", rule.get("source", "")),
             "Select a notification source from the results")
     require(rule.get("style", "Fixed") in ("Fixed", "Scroll", "Default"), "Check display style")
-    require(rule.get("trigger") in ("Increase", "Decrease", "Change", "On", "Equals"),
+    require(rule.get("trigger") in ("Increase", "Decrease", "Change", "On", "Equals", "Doorbell"),
             "Choose a notification trigger")
+    if rule["trigger"] == "Doorbell":
+        require(rule["source"].startswith(("binary_sensor.", "event.")),
+                "Choose a doorbell press binary sensor or event")
+        require(isinstance(rule.get("ringType", ""), str), "Check the ring event type")
     require(rule["trigger"] != "Equals" or rule.get("match", "").strip(), "Enter a target state")
     require(number(rule.get("duration"), 1, 600), "Notification duration must be 1–600 seconds")
     require(re.fullmatch("[0-9a-fA-F]{960}", rule.get("image", "")), "Choose or draw an icon")
@@ -106,6 +111,26 @@ def validate_notice(rule):
                 "Choose quiet hours")
     for key in ("enabled", "priority", "counter", "quiet", "tint"):
         require(isinstance(rule.get(key), bool), "Check notification options")
+
+
+def rang(rule, old, new):
+    """Use only the selected button. Reject restores, stale events and releases."""
+    if old.state == new.state or new.state in ("unknown", "unavailable", ""):
+        return False
+    if rule["source"].startswith("binary_sensor."):
+        return old.state == "off" and new.state == "on"
+    if old.state == "unavailable":
+        return False
+    try:
+        stamp = datetime.fromisoformat(new.state)
+        if stamp.tzinfo is None or abs(time.time() - stamp.timestamp()) > 30:
+            return False
+        if old.state != "unknown" and stamp <= datetime.fromisoformat(old.state):
+            return False
+    except (ValueError, TypeError, OverflowError):
+        return False
+    requested = rule.get("ringType", "").strip()
+    return not requested or new.attributes.get("event_type") == requested
 
 
 def matches(rule, old, new):
@@ -384,6 +409,8 @@ def validate(hass, c):
         if s["kind"] == "Entities":
             require(s["a"], "Choose a primary entity")
             for k in ("a", "b"):
+                require(s.get(k + "Temp", "Original") in ("Original", "°C", "°F"), "Choose a temperature unit")
+                require(s.get(k + "Storage", "Original") in (*SCALES, "Original"), "Choose a storage unit")
                 eid = s.get(k)
                 if eid:
                     require(
@@ -405,6 +432,7 @@ def validate(hass, c):
                 )
             countdown(s, hass.config.time_zone, time.time())
         if s["kind"] == "Weather":
+            require(s.get("tempUnit", "°C") in ("°C", "°F"), "Choose a temperature unit")
             require(
                 re.fullmatch("[A-Za-z0-9]{0,3}", s.get("code", "")),
                 "Use up to three letters or digits",
@@ -482,7 +510,9 @@ class Studio:
         for index, rule in enumerate(self.c.get("notifications", [])):
             if not rule["enabled"] or rule["source"] != event.data["entity_id"]:
                 continue
-            if matches(rule, old.state, new.state) and not muted(rule, self.notice_time()):
+            door = rule["trigger"] == "Doorbell"
+            hit = rang(rule, old, new) if door else matches(rule, old.state, new.state)
+            if hit and not muted(rule, self.notice_time()):
                 # Keep only the latest occurrence per rule, never the message body.
                 self.pending[index] = (rule, time.monotonic())
                 self.recent[index] = self.pending[index][1]
@@ -610,7 +640,27 @@ class Studio:
                 rows.append(row(label, "--"))
                 continue
             val = state.state
-            unit = clean(state.attributes.get("unit_of_measurement") or "")
+            raw_unit = state.attributes.get("unit_of_measurement") or ""
+            unit = clean(raw_unit)
+            target_temp = s.get(k + "Temp", "Original")
+            if target_temp != "Original":
+                val = temperature(val, raw_unit, target_temp)
+                if val is None:
+                    rows.append("--")
+                    continue
+                unit = target_temp[-1]
+            target_unit = s.get(k + "Storage", "Original")
+            if target_unit != "Original":
+                digits = storage_value(val, unit, target_unit)
+                if digits is None:
+                    rows.append("--")
+                    continue
+                # Preserve compact decimals, including a leading zero.
+                width = len(digits.replace(".", ""))
+                prefix = label[:1] if width < 4 else ""
+                rows.append(prefix + digits.rjust(4 - len(prefix) + int("." in digits)))
+                words.append((label + " " + digits + " " + target_unit).strip())
+                continue
             rows.append(row(label, val))
             words.append((label + " " + fmt(val) + unit).strip())
         return (rows, " / ".join(words)) if words else None
@@ -853,6 +903,17 @@ class Studio:
         await self.apply_light(c)
         if self.wake.is_set() or self.c is not c:
             return 0
+        # A ringing doorbell interrupts even a repeating status alert.
+        for key, (rule, received) in list(self.pending.items()):
+            if rule["trigger"] != "Doorbell" or not rule["priority"]:
+                continue
+            self.pending.pop(key)
+            if key != -1 and (muted(rule, self.notice_time()) or time.monotonic() - received > 30):
+                continue
+            entity = self.h.states.get(rule["source"])
+            if entity is not None:
+                self.protected = True
+                return await self.show_notice(c, key, rule, entity)
         warnings = [
             v
             for k, v in alerts(c).items()
@@ -1087,7 +1148,7 @@ def queue_test(hass, studio, payload):
             "Use Save & resume before testing")
     validate_notice(payload)
     state = hass.states.get(payload["source"])
-    require(state and state.state not in ("unknown", "unavailable"), "Source unavailable")
+    require(state and (payload["trigger"] == "Doorbell" or state.state not in ("unknown", "unavailable")), "Source unavailable")
     studio.pending[-1] = (payload, time.monotonic())
     studio.wake.set()
     return True
@@ -1248,7 +1309,7 @@ from homeassistant.components import panel_custom
 from homeassistant.helpers.event import async_track_state_change_event
 
 PANEL = "pixoo-studio"
-MODULE = "/pixoo-studio-ui/card.js?v=1.10.0"
+MODULE = "/pixoo-studio-ui/card.js?v=1.11.0"
 
 
 async def async_setup(hass, config):

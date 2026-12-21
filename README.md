@@ -77,7 +77,7 @@ Each city uses its own time zone and daylight saving rules. A saved city clock c
 
 ## Weather
 
-A **Weather** slot puts the condition icon above the **blue low on the left** and the **amber high on the right**. Temperatures are rounded to whole degrees Celsius. Wind appears as an icon. Other conditions include clear skies, partly cloudy skies, overcast skies, fog, rain, snow, sleet, hail and thunderstorms.
+A **Weather** slot puts the condition icon above the **blue low on the left** and the **amber high on the right**. Choose **Temperature unit** per slot. The low and high are rounded to whole degrees in Celsius (default) or Fahrenheit. This works for Home Assistant forecasts and saved cities. Wind appears as an icon. Other conditions include clear skies, partly cloudy skies, overcast skies, fog, rain, snow, sleet, hail and thunderstorms.
 
 | Forecast | What you see |
 | --- | --- |
@@ -115,6 +115,12 @@ At the target time the display shows **DONE**. The slot stays in the rotation un
 ## Entities
 
 Show one or two current Home Assistant states on a single screen. Browse all states available to the panel in pages of 100. Search by name, ID, unit or integration when available. Choose a result to apply it. Disabled entities without states are absent. Labels are optional. The previous default label pair A and B is cleared on upgrade. Entities from newly added integrations become searchable once they have a state in Home Assistant.
+
+Choose an entity from the search results to see its unit options. Each row has its own setting. **Original** keeps the Home Assistant unit. Changing display units leaves the original state unchanged.
+
+- **Storage unit** converts byte measurements such as GB, GiB, TB and TiB. 1 TB equals 1,000 GB and 1 TiB equals 1,024 GiB. Percentages and transfer rates are separate measurements. For a percentage, choose a sensor reporting used or free bytes instead if you need a size.
+- **Temperature unit** converts temperature readings to °C or °F. Fixed shows compact values. Scroll includes units, using C or F for temperature.
+- Fixed storage readings use up to four digits. LOW means a positive value below 0.001 and HIGH means the rounded number exceeds 9,999. Choose another unit to bring the value into range.
 
 **Example — indoor and outdoor temperature**
 
@@ -195,6 +201,15 @@ The panel uses the phone or computer microphone. The Pixoo Bluetooth integration
 ![Playback animation previews](pixoo-motion.png)
 
 ## Notifications
+
+### Doorbell
+
+1. Enable **Automatic**, then select **+ Add notification → Trigger → Doorbell press**.
+2. In **Notification source**, select the press binary sensor or ring event provided by the doorbell integration. For Tapo, look for Doorbell Press on the paired doorbell or chime. Motion detection and the hub alarm are different signals. If several event types share an entity, choose the ring type explicitly.
+3. Keep **Interrupt rotation** enabled. The default bell and DOOR label can be customized. **In rotation** starts at Off for this trigger. Choose After trigger to repeat it.
+4. Save, try **Test on Pixoo**, then press the physical button. The test only checks display output.
+
+The rule responds to an off-to-on transition or a fresh event timestamp. It ignores repeated timestamps and restored events older than 30 seconds. Delivery depends on Home Assistant receiving the press and the Bluetooth link. Quiet hours, pause and display off still apply. The hub alone may not expose an individual press entity.
 
 **In rotation** includes notices at the end of each pass in Rotation mode, independently of **Interrupt rotation**. Each appearance uses the current entity value, icon, style and duration. Quiet hours and disabled rules are respected.
 

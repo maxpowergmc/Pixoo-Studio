@@ -1,3 +1,9 @@
+# 1.11.0
+
+- Choose storage and temperature units independently for both entity rows.
+- Select Celsius or Fahrenheit per weather slot, including local and saved city forecasts.
+- Add a Doorbell press trigger for binary sensors and events, with optional event type filtering and immediate rotation interruption.
+
 # 1.10.0
 
 - Browse all available states by page and search across names, IDs, units and available integration names.

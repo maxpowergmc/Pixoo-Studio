@@ -1,6 +1,7 @@
 """Static Pixoo 16x16 frames and English messages."""
 
 import math
+from .units import temperature
 import unicodedata
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -612,7 +613,18 @@ def sky(icon, hi, lo, code=""):
             g[y0 + y][x0 + x] = int(v)
     for x, val, c in ((0, lo, 3), (9, hi, 2)):
         n = str(round(val)) if val is not None else "--"
-        if len(n) == 3 and n.startswith("-"):
+        if len(n) == 3 and n.startswith("1"):
+            # Reserve nine columns for three digits when the low fits in seven.
+            if x and (lo is None or round(lo) < 100):
+                for y in range(11, 16):
+                    g[y][7] = c
+                draw(g, 9, 11, n[1:], c)
+            else:
+                start = 8 if x else 0
+                for y in range(11, 16):
+                    g[y][start] = c
+                draw(g, start+1, 11, n[1:], c)
+        elif len(n) == 3 and n.startswith("-"):
             # Compress the tens digit to two columns for -10 through -99.
             g[13][x] = g[13][x + 1] = c
             for y, b in enumerate(FONT[n[1]]):
@@ -702,8 +714,11 @@ def weather(resp, today, s, place):
         if key not in daily["time"]:
             continue
         i = daily["time"].index(key)
-        hi = daily["temperature_2m_max"][i]
-        lo = daily["temperature_2m_min"][i]
+        units = resp.get("daily_units", {})
+        def reading(key):
+            return temperature(daily[key][i], units.get(key, "°C"), s.get("tempUnit", "°C"))
+        hi = reading("temperature_2m_max")
+        lo = reading("temperature_2m_min")
         if off == -1:
             cur = resp["current"]
             icon = condition(cur["weather_code"], cur["wind_speed_10m"])

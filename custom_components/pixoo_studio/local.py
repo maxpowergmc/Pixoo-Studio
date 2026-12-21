@@ -2,6 +2,7 @@
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from .units import temperature
 from .display import sky, city_code
 
 ICONS = {
@@ -30,7 +31,7 @@ async def local_weather(studio, slot, config, icon_only):
     zone = ZoneInfo(hass.config.time_zone)
     today = datetime.now(zone).date()
     stamp = time.monotonic()
-    key = (entity, today)
+    key = (entity, today, state.attributes.get("temperature_unit"))
     cache = studio.cache
     if key not in cache or stamp-cache[key][0] >= 1800:
         try:
@@ -54,11 +55,8 @@ async def local_weather(studio, slot, config, icon_only):
             dt = datetime.fromisoformat(raw)
             days[dt.astimezone(zone).date() if dt.tzinfo else dt.date()] = item
 
-    def celsius(value):
-        if value is None:
-            return None
-        temp = float(value)
-        return (temp-32)*5/9 if state.attributes.get("temperature_unit")=="°F" else temp
+    def degrees(value):
+        return temperature(value, state.attributes.get("temperature_unit", "°C"), slot.get("tempUnit", "°C"))
 
     code = slot.get("code") or city_code({"name":hass.config.location_name})
     out=[]
@@ -67,8 +65,8 @@ async def local_weather(studio, slot, config, icon_only):
         if not day and offset>=0:
             continue
         icon = current if offset<0 else ICONS.get(day.get("condition"),"Unknown")
-        picture = sky("Clear" if icon=="Night" else icon, celsius(day.get("temperature")),
-                      celsius(day.get("templow")), code if slot.get("showCode") else "")
+        picture = sky("Clear" if icon=="Night" else icon, degrees(day.get("temperature")),
+                      degrees(day.get("templow")), code if slot.get("showCode") else "")
         out.append((picture,"Home · "+{-1:"Now",0:"Today",1:"Tomorrow"}[offset]+" · "+icon))
     if not out:
         raise ValueError("Daily forecast unavailable")

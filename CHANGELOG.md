@@ -1,3 +1,8 @@
+# 1.13.1
+
+- Place C or F after the forecast high when space allows. Keep the sky clear of units.
+- Shift °C and °F one pixel right on fixed entity rows.
+
 # 1.13.0
 
 - Show °C and °F on fixed and scrolling temperature rows and mark the forecast unit.

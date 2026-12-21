@@ -119,12 +119,11 @@ def frame(rows, alarm=False, value_rgb=None):
         if degrees:
             y += 1
             for top in (y-2, y-1):
-                buf[4*top+2] |= color << 6
-                buf[4*top+3] |= color
+                buf[4*top+3] |= color * 5
         for j, c in enumerate(s[:4]):
             for k, b in enumerate(FONT.get(c, FONT["?"])):
                 buf[4 * (y + k) + j] = color * sum(
-                    4**x for x in range(3) if int(b) & (4 >> x)
+                    4**(x + int(degrees and j == 3)) for x in range(3) if int(b) & (4 >> x)
                 )
             if j == dot:
                 buf[4 * (y + 5) + j] = 64 * color
@@ -619,10 +618,30 @@ def sky(icon, hi, lo, code="", unit="°C"):
     for y, bits in enumerate(art):
         for x, v in enumerate(bits):
             g[y0 + y][x0 + x] = int(v)
-    # The upper-right 3 by 3 pixels are clear of both icon layouts.
-    for y, bits in enumerate(("111","110","100") if unit == "°F" else ("111","100","111")):
-        for x, pixel in enumerate(bits):
-            g[y][13+x] = int(pixel)
+    # Fit the shared unit after the high. Narrow ones only when needed.
+    palette = [[194, 231, 255], [255, 168, 24], [0, 194, 255]]
+    readings = [str(round(v)) if v is not None else "--" for v in (lo, hi)]
+    for narrow in (False, True):
+        widths = [4 * len(n) - 1 - (2 * n.count("1") if narrow else 0)
+                  for n in readings]
+        if sum(widths) + 5 > 16:
+            continue
+        x = min(2, 11 - sum(widths))
+        for n, color in zip(readings, (3, 2)):
+            for digit in n:
+                if narrow and digit == "1":
+                    for y in range(11, 16):
+                        g[y][x] = color
+                    x += 2
+                else:
+                    draw(g, x, 11, digit, color)
+                    x += 4
+            if color == 3:
+                x = 12 - widths[1]
+        draw(g, 13, 11, "F" if unit == "°F" else "C", 1)
+        return pixels(g, palette)
+
+    # Wide pairs use the entire row for the numbers.
     for x, val, c in ((0, lo, 3), (9, hi, 2)):
         n = str(round(val)) if val is not None else "--"
         if len(n) == 3 and n.startswith("1"):
@@ -649,7 +668,7 @@ def sky(icon, hi, lo, code="", unit="°C"):
             if len(n) > 2:
                 n = "--"
             draw(g, x + (2 if len(n) == 1 else 0), 11, n, c)
-    return pixels(g, [[194, 231, 255], [255, 168, 24], [0, 194, 255]])
+    return pixels(g, palette)
 
 
 def city_code(city):

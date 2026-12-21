@@ -119,7 +119,7 @@ Show one or two current Home Assistant states on a single screen. Browse all ava
 Choose an entity from the search results to see its unit options. Each row has its own setting. **Original** keeps the Home Assistant unit. Changing display units leaves the original state unchanged.
 
 - **Storage unit** converts byte measurements such as GB, GiB, TB and TiB. 1 TB equals 1,000 GB and 1 TiB equals 1,024 GiB. Percentages and transfer rates are separate measurements. For a percentage, choose a sensor reporting used or free bytes instead if you need a size.
-- **Temperature unit** converts temperature readings to °C or °F. Fixed and Scroll show °C or °F. Fixed reserves room for the unit, rounds a value when needed and shows a label initial only when it fits. Weather marks the selected unit with C or F in the upper right.
+- **Temperature unit** converts temperature readings to °C or °F. Fixed and Scroll show °C or °F. Fixed reserves room for the unit, rounds a value when needed and shows a label initial only when it fits. Weather shows C or F after the high when both readings fit alongside it. Wider pairs use the full row for the numbers.
 - Fixed storage readings use up to four digits. LOW means a positive value below 0.001 and HIGH means the rounded number exceeds 9,999. Choose another unit to bring the value into range.
 
 **Example — indoor and outdoor temperature**
